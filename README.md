@@ -1,56 +1,41 @@
-# Welcome to your Expo app 👋
+# GoTogether
 
-This is an [Expo](https://expo.dev) project created with [`create-expo-app`](https://www.npmjs.com/package/create-expo-app).
+Intercity **Car Pooling & Bike Pooling** mobile app built with **React Native (Expo SDK 58)**, **Expo Router**, **NativeWind v5**, **Firebase**, and **free OpenStreetMap + OSRM routing** — designed directly from the **GoTogether** Google Stitch design system with **zero hardcoded customer profiles or fake rides**.
 
-## Get started
+## Features
+- **Car Pool & Bike Pool:** Separate emerald (Car Pool, 5/6/7/8-seater cabin maps) and warm amber (Bike Pool, locked `1 pillion` + spare helmet option) flows.
+- **Free Live Maps & Accurate Matching:** Photon (OpenStreetMap) India-biased autocomplete, `expo-location` GPS detection, **Leaflet + OpenStreetMap** interactive route preview inside Expo Go, OSRM multi-route alternatives, **`2 km` minimum rule**, and `geofire-common` polyline corridor + direction matching.
+- **Direct Cash Settlement:** Atomic Firestore `runTransaction` seat reservations and cancellations, real 4-digit **Boarding OTP** verification, and `₹0` online platform fee.
+- **Real-Time Chat & Privacy:** Live Firestore inbox & messaging (`text`, GPS location pin, photo upload), GoTogether ID–based privacy (`mobile number never shared`), and private-ID Voice Call preview UI.
+- **Safety & Verification:** Emergency SOS GPS share (`112` / `108` / `1091` quick dialers), Live Trip Sharing toggle, real Firestore Trusted Contacts, and Aadhaar/DL document upload to Firebase Storage.
+- **Optional Google Maps Upgrade:** Leave `EXPO_PUBLIC_GOOGLE_MAPS_API_KEY` empty to stay 100% free on Photon + OSRM; paste a key in `.env` anytime to auto-upgrade to Google Places API (New) and Routes API.
 
-1. Install dependencies
-
-   ```bash
-   npm install
-   ```
-
-2. Start the app
-
-   ```bash
-   npx expo start
-   ```
-
-In the output, you'll find options to open the app in a
-
-- [development build](https://docs.expo.dev/develop/development-builds/introduction/)
-- [Android emulator](https://docs.expo.dev/workflow/android-studio-emulator/)
-- [iOS simulator](https://docs.expo.dev/workflow/ios-simulator/)
-- [Expo Go](https://expo.dev/go), a limited sandbox for trying out app development with Expo
-
-You can start developing by editing the files inside the **src/app** directory. This project uses [file-based routing](https://docs.expo.dev/router/introduction).
-
-## Get a fresh project
-
-When you're ready, run:
-
+## Run Locally
 ```bash
-npm run reset-project
+npm install
+npx expo start --clear
+```
+Scan the QR code with **Expo Go** on Android or iOS.
+
+## Firebase Setup (`gotogether-pool-2026`)
+1. Copy `.env.example` to `.env` (already populated in this workspace, git-ignored).
+2. In [Firebase Console](https://console.firebase.google.com/project/gotogether-pool-2026), enable:
+   - **Authentication** → Email/Password
+   - **Cloud Firestore** → Create database
+   - **Storage** → Get started *(required only for photo/document uploads)*
+3. Deploy security rules & composite indexes:
+   ```bash
+   npx firebase-tools deploy --only firestore,storage
+   ```
+
+## Build an Installable Android APK (Cloud Build)
+```bash
+npx eas-cli@latest build --profile preview --platform android
 ```
 
-This command will move the starter code to the **example** directory and create a blank **src/app** directory where you can start developing.
-
-### Other setup steps
-
-- To set up ESLint for linting, run `npx expo lint`, or follow our guide on ["Using ESLint and Prettier"](https://docs.expo.dev/guides/using-eslint/)
-- If you'd like to set up unit testing, follow our guide on ["Unit Testing with Jest"](https://docs.expo.dev/develop/unit-testing/)
-- Learn more about the TypeScript setup in this template in our guide on ["Using TypeScript"](https://docs.expo.dev/guides/typescript/)
-
-## Learn more
-
-To learn more about developing your project with Expo, look at the following resources:
-
-- [Expo documentation](https://docs.expo.dev/): Learn fundamentals, or go into advanced topics with our [guides](https://docs.expo.dev/guides).
-- [Learn Expo tutorial](https://docs.expo.dev/tutorial/introduction/): Follow a step-by-step tutorial where you'll create a project that runs on Android, iOS, and the web.
-
-## Join the community
-
-Join our community of developers creating universal apps.
-
-- [Expo on GitHub](https://github.com/expo/expo): View our open source platform and contribute.
-- [Discord community](https://chat.expo.dev): Chat with Expo users and ask questions.
+## Verification Commands
+```bash
+npx tsc --noEmit
+npx expo lint
+npx expo-doctor
+```

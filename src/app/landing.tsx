@@ -1,0 +1,229 @@
+import { MaterialIcons } from '@expo/vector-icons';
+import { LinearGradient } from 'expo-linear-gradient';
+import { router } from 'expo-router';
+import React from 'react';
+import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+
+import { PrimaryButton } from '@/components/ui/PrimaryButton';
+import { SecondaryButton } from '@/components/ui/SecondaryButton';
+import { FontFamily, Palette, Radius, Shadow, Spacing } from '@/constants/theme';
+import { useAuth } from '@/providers/AuthProvider';
+
+const PILLARS = [
+  {
+    title: 'Cars, SUVs & Bikes (2 km+)',
+    description:
+      'Pick 5 to 8-seater cars, captain seats, or quick bike rides for daily commutes and highway trips.',
+    icon: 'directions-car' as const,
+    bg: Palette.primaryContainer,
+    color: Palette.primary,
+  },
+  {
+    title: 'Aadhaar & DL Verified',
+    description:
+      'Every pooler and vehicle is verified. Confirmed riders connect via private GoTogether ID calls.',
+    icon: 'verified-user' as const,
+    bg: Palette.successContainer,
+    color: Palette.onSuccessContainer,
+  },
+  {
+    title: 'Direct Cash Settlement',
+    description:
+      'Settle your fare directly with the pooler in cash—no online checkout or cancellation loss.',
+    icon: 'payments' as const,
+    bg: Palette.amberContainer,
+    color: Palette.onAmberContainer,
+  },
+];
+
+export default function LandingScreen() {
+  const { enterGuestMode } = useAuth();
+
+  const handleBrowseAsGuest = () => {
+    enterGuestMode();
+    router.replace('/(tabs)');
+  };
+
+  return (
+    <View style={styles.root}>
+      <Image
+        source={require('@/assets/images/landing-bg.jpg')}
+        style={styles.bgImage}
+        resizeMode="cover"
+      />
+      <LinearGradient
+        colors={[
+          'rgba(244, 248, 251, 0.78)',
+          'rgba(244, 248, 251, 0.88)',
+          'rgba(244, 248, 251, 0.96)',
+        ]}
+        style={StyleSheet.absoluteFill}
+      />
+
+      <SafeAreaView style={styles.safeArea}>
+        <ScrollView
+          contentContainerStyle={styles.scrollContent}
+          showsVerticalScrollIndicator={false}>
+          <View style={styles.heroSection}>
+            <View style={[styles.logoCard, Shadow.card]}>
+              <Image
+                source={require('@/assets/images/gotogether-logo.jpg')}
+                style={styles.logo}
+                resizeMode="contain"
+              />
+            </View>
+
+            <View style={styles.headlineWrap}>
+              <Text style={styles.headline}>Share intercity rides with verified poolers</Text>
+              <Text style={styles.subhead}>
+                Book car &amp; bike seats across India with direct cash settlement and zero platform
+                fees.
+              </Text>
+            </View>
+          </View>
+
+          <View style={styles.pillarsList}>
+            {PILLARS.map((pillar) => (
+              <View key={pillar.title} style={[styles.pillarCard, Shadow.card]}>
+                <View style={[styles.pillarIcon, { backgroundColor: pillar.bg }]}>
+                  <MaterialIcons name={pillar.icon} size={22} color={pillar.color} />
+                </View>
+                <View style={styles.pillarBody}>
+                  <Text style={styles.pillarTitle}>{pillar.title}</Text>
+                  <Text style={styles.pillarDesc}>{pillar.description}</Text>
+                </View>
+              </View>
+            ))}
+          </View>
+        </ScrollView>
+
+        <View style={styles.footer}>
+          <PrimaryButton
+            label="Create Account"
+            onPress={() => router.push('/register')}
+            rightIcon={<MaterialIcons name="arrow-forward" size={20} color={Palette.onPrimary} />}
+          />
+          <SecondaryButton label="Sign In" onPress={() => router.push('/login')} />
+          <Pressable onPress={handleBrowseAsGuest} style={styles.guestLink}>
+            <Text style={styles.guestText}>Browse rides as guest</Text>
+          </Pressable>
+        </View>
+      </SafeAreaView>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+    backgroundColor: Palette.surface,
+  },
+  bgImage: {
+    position: 'absolute',
+    width: '100%',
+    height: '100%',
+  },
+  safeArea: {
+    flex: 1,
+    justifyContent: 'space-between',
+  },
+  scrollContent: {
+    paddingHorizontal: Spacing.pageX,
+    paddingTop: Spacing.xl,
+    paddingBottom: Spacing.xl,
+    gap: Spacing.xl,
+  },
+  heroSection: {
+    alignItems: 'center',
+    gap: Spacing.lg,
+  },
+  logoCard: {
+    width: 120,
+    height: 120,
+    borderRadius: Radius.xl,
+    backgroundColor: Palette.surfaceCard,
+    borderWidth: 1,
+    borderColor: Palette.outlineVariant,
+    padding: Spacing.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+    overflow: 'hidden',
+  },
+  logo: {
+    width: '100%',
+    height: '100%',
+  },
+  headlineWrap: {
+    alignItems: 'center',
+    gap: Spacing.sm,
+    maxWidth: 330,
+  },
+  headline: {
+    fontFamily: FontFamily.bold,
+    fontSize: 28,
+    lineHeight: 34,
+    letterSpacing: -0.4,
+    color: Palette.onSurface,
+    textAlign: 'center',
+  },
+  subhead: {
+    fontFamily: FontFamily.regular,
+    fontSize: 14,
+    lineHeight: 20,
+    color: Palette.onSurfaceVariant,
+    textAlign: 'center',
+  },
+  pillarsList: {
+    gap: Spacing.md,
+  },
+  pillarCard: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: Spacing.md,
+    backgroundColor: Palette.surfaceCard,
+    borderRadius: Radius.lg,
+    borderWidth: 1,
+    borderColor: Palette.outlineVariant,
+    padding: Spacing.lg,
+  },
+  pillarIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: Radius.sm,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  pillarBody: {
+    flex: 1,
+    gap: 4,
+  },
+  pillarTitle: {
+    fontFamily: FontFamily.semiBold,
+    fontSize: 15,
+    lineHeight: 20,
+    color: Palette.onSurface,
+  },
+  pillarDesc: {
+    fontFamily: FontFamily.regular,
+    fontSize: 12,
+    lineHeight: 17,
+    color: Palette.onSurfaceVariant,
+  },
+  footer: {
+    paddingHorizontal: Spacing.pageX,
+    paddingTop: Spacing.sm,
+    paddingBottom: Spacing.md,
+    gap: Spacing.md,
+  },
+  guestLink: {
+    alignItems: 'center',
+    paddingVertical: Spacing.xs,
+  },
+  guestText: {
+    fontFamily: FontFamily.semiBold,
+    fontSize: 13,
+    lineHeight: 18,
+    color: Palette.primary,
+  },
+});

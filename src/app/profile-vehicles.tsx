@@ -1,0 +1,236 @@
+import { MaterialIcons } from '@expo/vector-icons';
+import { router, useFocusEffect } from 'expo-router';
+import React, { useCallback, useState } from 'react';
+import {
+  ActivityIndicator,
+  Alert,
+  Image,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
+
+import { PrimaryButton } from '@/components/ui/PrimaryButton';
+import { ScreenHeader } from '@/components/ui/ScreenHeader';
+import { FontFamily, Palette, Radius, Shadow, Spacing } from '@/constants/theme';
+import { useAuth } from '@/providers/AuthProvider';
+import { deleteVehicle, getUserVehicles } from '@/services/users';
+import { Vehicle } from '@/types/models';
+
+export default function ProfileVehiclesScreen() {
+  const { user } = useAuth();
+  const [vehicles, setVehicles] = useState<Vehicle[]>([]);
+  const [isLoading, setIsLoading] = useState(Boolean(user));
+
+  const loadVehicles = useCallback(async () => {
+    if (!user) return;
+    try {
+      const list = await getUserVehicles(user.uid);
+      setVehicles(list);
+    } finally {
+      setIsLoading(false);
+    }
+  }, [user]);
+
+  useFocusEffect(
+    useCallback(() => {
+      loadVehicles();
+    }, [loadVehicles])
+  );
+
+  const handleDelete = (vehicle: Vehicle) => {
+    if (vehicle.activeRideId) {
+      Alert.alert(
+        'Vehicle in use',
+        'Complete or cancel the active ride assigned to this vehicle before removing it.'
+      );
+      return;
+    }
+    Alert.alert(
+      'Remove vehicle?',
+      `Remove ${vehicle.make} ${vehicle.model} (${vehicle.plateNumber}) from your account?`,
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Remove',
+          style: 'destructive',
+          onPress: async () => {
+            try {
+              await deleteVehicle(vehicle.id);
+              await loadVehicles();
+            } catch (err) {
+              Alert.alert('Error', err instanceof Error ? err.message : 'Unable to remove vehicle.');
+            }
+          },
+        },
+      ]
+    );
+  };
+
+  return (
+    <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
+      <ScreenHeader
+        title="My Vehicles"
+        subtitle={`${vehicles.length} saved`}
+      />
+
+      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+        {isLoading ? (
+          <View style={[styles.emptyCard, Shadow.card]}>
+            <ActivityIndicator size="large" color={Palette.primary} />
+          </View>
+        ) : vehicles.length === 0 ? (
+          <View style={[styles.emptyCard, Shadow.card]}>
+            <View style={styles.emptyIcon}>
+              <MaterialIcons name="directions-car" size={26} color={Palette.primary} />
+            </View>
+            <Text style={styles.emptyTitle}>No vehicles saved yet</Text>
+            <Text style={styles.emptyDesc}>
+              Register your car, SUV, or bike to start publishing rides on GoTogether.
+            </Text>
+          </View>
+        ) : (
+          vehicles.map((vehicle) => {
+            const isBike = vehicle.type === 'bike';
+            const isLocked = Boolean(vehicle.activeRideId);
+            return (
+              <View key={vehicle.id} style={[styles.card, Shadow.card]}>
+                <Image
+                  source={
+                    vehicle.photoURL
+                      ? { uri: vehicle.photoURL }
+                      : isBike
+                        ? require('@/assets/images/vehicle-bike.jpg')
+                        : require('@/assets/images/vehicle-car.jpg')
+                  }
+                  style={styles.img}
+                  resizeMode="cover"
+                />
+                <View style={styles.flex}>
+                  <Text style={styles.name} numberOfLines={1}>
+                    {vehicle.make} {vehicle.model}
+                  </Text>
+                  <View style={styles.tagRow}>
+                    <View style={[styles.badge, isBike ? styles.bikeBadge : styles.carBadge]}>
+                      <Text style={[styles.badgeText, isBike ? styles.bikeText : styles.carText]}>
+                        {isBike
+                          ? 'Bike Pool'
+                          : `${vehicle.totalSeatingCapacity ?? vehicle.maxSeats + 1}-Seater`}
+                      </Text>
+                    </View>
+                    <Text style={styles.plate}>{vehicle.plateNumber}</Text>
+                    {isLocked ? (
+                      <View style={styles.lockedBadge}>
+                        <Text style={styles.lockedText}>On Active Ride</Text>
+                      </View>
+                    ) : null}
+                  </View>
+                  <Text style={styles.sub}>
+                    {vehicle.color}
+                    {vehicle.year ? ` • ${vehicle.year}` : ''}
+                  </Text>
+                </View>
+                <Pressable
+                  onPress={() => handleDelete(vehicle)}
+                  accessibilityLabel="Remove vehicle"
+                  style={[styles.delBtn, isLocked && styles.delBtnDisabled]}>
+                  <MaterialIcons
+                    name={isLocked ? 'lock' : 'delete-outline'}
+                    size={20}
+                    color={isLocked ? Palette.onSurfaceVariant : Palette.error}
+                  />
+                </Pressable>
+              </View>
+            );
+          })
+        )}
+      </ScrollView>
+
+      <View style={styles.footer}>
+        <PrimaryButton
+          label="Add Vehicle"
+          onPress={() => router.push('/add-vehicle')}
+          leftIcon={<MaterialIcons name="add" size={20} color={Palette.onPrimary} />}
+        />
+      </View>
+    </SafeAreaView>
+  );
+}
+
+const styles = StyleSheet.create({
+  safeArea: { flex: 1, backgroundColor: Palette.surface },
+  flex: { flex: 1, gap: 4, minWidth: 0 },
+  scrollContent: { paddingHorizontal: Spacing.pageX, paddingVertical: Spacing.lg, gap: Spacing.md },
+  card: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.md,
+    backgroundColor: Palette.surfaceCard,
+    borderRadius: Radius.lg,
+    borderWidth: 1,
+    borderColor: Palette.outlineVariant,
+    padding: Spacing.md,
+  },
+  img: { width: 76, height: 60, borderRadius: Radius.sm, borderWidth: 1, borderColor: Palette.outlineVariant },
+  name: { fontFamily: FontFamily.semiBold, fontSize: 15, color: Palette.onSurface },
+  tagRow: { flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
+  badge: { paddingHorizontal: Spacing.sm, paddingVertical: 2, borderRadius: Radius.full },
+  carBadge: { backgroundColor: Palette.primaryContainer },
+  bikeBadge: { backgroundColor: Palette.amberContainer },
+  badgeText: { fontFamily: FontFamily.semiBold, fontSize: 11 },
+  carText: { color: Palette.onPrimaryContainer },
+  bikeText: { color: Palette.onAmberContainer },
+  plate: { fontFamily: FontFamily.monoSemiBold, fontSize: 12, color: Palette.onSurfaceVariant },
+  sub: { fontFamily: FontFamily.regular, fontSize: 12, color: Palette.onSurfaceVariant },
+  delBtn: {
+    width: 38,
+    height: 38,
+    borderRadius: 19,
+    backgroundColor: Palette.errorContainer,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  delBtnDisabled: {
+    backgroundColor: Palette.surfaceMuted,
+  },
+  lockedBadge: {
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 2,
+    borderRadius: Radius.full,
+    backgroundColor: Palette.amberContainer,
+  },
+  lockedText: {
+    fontFamily: FontFamily.semiBold,
+    fontSize: 10,
+    color: Palette.onAmberContainer,
+  },
+  emptyCard: {
+    backgroundColor: Palette.surfaceCard,
+    borderRadius: Radius.xl,
+    borderWidth: 1,
+    borderColor: Palette.outlineVariant,
+    padding: Spacing.xl,
+    alignItems: 'center',
+    gap: Spacing.sm,
+  },
+  emptyIcon: {
+    width: 52,
+    height: 52,
+    borderRadius: 26,
+    backgroundColor: Palette.primaryContainer,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  emptyTitle: { fontFamily: FontFamily.bold, fontSize: 16, color: Palette.onSurface },
+  emptyDesc: { fontFamily: FontFamily.regular, fontSize: 13, color: Palette.onSurfaceVariant, textAlign: 'center' },
+  footer: {
+    backgroundColor: Palette.surfaceCard,
+    borderTopWidth: 1,
+    borderTopColor: Palette.outlineVariant,
+    paddingHorizontal: Spacing.pageX,
+    paddingVertical: Spacing.md,
+  },
+});

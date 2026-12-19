@@ -1,0 +1,240 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidSeatCount(vehicleType, seats) {
+      return seats is int && (
+        (vehicleType == 'bike' && seats == 1) ||
+        (vehicleType == 'car' && seats >= 1 && seats <= 7)
+      );
+    }
+
+    function isValidRating(rating) {
+      return rating is int && rating >= 1 && rating <= 5;
+    }
+
+    // Check that client is not modifying admin-only verification or tamper-sensitive counters
+    function verificationFieldsUnchanged() {
+      return !request.resource.data.diff(resource.data).affectedKeys()
+        .hasAny([
+          'isVerified',
+          'isGovernmentIdVerified',
+          'isDriverLicenseVerified'
+        ]);
+    }
+
+    function initialVerificationSafe() {
+      return (!('isVerified' in request.resource.data) || request.resource.data.isVerified == false) &&
+        (!('isGovernmentIdVerified' in request.resource.data) || request.resource.data.isGovernmentIdVerified == false) &&
+        (!('isDriverLicenseVerified' in request.resource.data) || request.resource.data.isDriverLicenseVerified == false);
+    }
+
+    // ------------------------------------------------------------------
+    // Users (public-safe profile) & users/{uid}/private/account (owner-only)
+    // ------------------------------------------------------------------
+    match /users/{userId} {
+      allow read: if isSignedIn();
+      allow create: if isOwner(userId) && initialVerificationSafe();
+      // Owner can edit their profile; ratingSum/ratingCount/rating can only be updated
+      // during review transactions (validated separately in reviews flow).
+      allow update: if (isOwner(userId) && verificationFieldsUnchanged()) ||
+        (
+          isSignedIn() &&
+          request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['ratingSum', 'ratingCount', 'rating', 'updatedAt'])
+        );
+      allow delete: if false;
+
+      // Sensitive private data: email, phoneNumber, trustedContacts, doc URLs, appSettings
+      match /private/{docId} {
+        allow read, create, update: if isOwner(userId);
+        allow delete: if false;
+      }
+    }
+
+    // ------------------------------------------------------------------
+    // Vehicles
+    // ------------------------------------------------------------------
+    match /vehicles/{vehicleId} {
+      allow read: if isSignedIn();
+      allow create: if isSignedIn() &&
+        request.resource.data.ownerId == request.auth.uid &&
+        isValidSeatCount(request.resource.data.type, request.resource.data.maxSeats);
+      allow update: if isSignedIn() &&
+        resource.data.ownerId == request.auth.uid &&
+        request.resource.data.ownerId == resource.data.ownerId &&
+        isValidSeatCount(request.resource.data.type, request.resource.data.maxSeats);
+      allow delete: if isSignedIn() &&
+        resource.data.ownerId == request.auth.uid &&
+        (!('activeRideId' in resource.data) || resource.data.activeRideId == null);
+    }
+
+    // ------------------------------------------------------------------
+    // Rides & public-safe coTravellers roster (never exposes boardingOtp!)
+    // ------------------------------------------------------------------
+    match /rides/{rideId} {
+      allow read: if true;
+      allow create: if isSignedIn() &&
+        request.resource.data.driverId == request.auth.uid &&
+        request.resource.data.status == 'active' &&
+        request.resource.data.estimatedDistanceKm >= 2 &&
+        request.resource.data.pricePerSeat >= 10 &&
+        isValidSeatCount(request.resource.data.vehicleType, request.resource.data.totalSeats) &&
+        request.resource.data.availableSeats == request.resource.data.totalSeats;
+
+      allow update: if isSignedIn() && (
+        // Driver managing their own ride (immutable driverId & vehicleId)
+        (
+          resource.data.driverId == request.auth.uid &&
+          request.resource.data.driverId == resource.data.driverId &&
+          request.resource.data.availableSeats >= 0 &&
+          request.resource.data.availableSeats <= request.resource.data.totalSeats
+        ) ||
+        // Passenger atomically reserving/releasing seats inside a transaction
+        (
+          request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(['availableSeats', 'bookedSeatIds', 'status', 'updatedAt']) &&
+          request.resource.data.availableSeats >= 0 &&
+          request.resource.data.availableSeats <= resource.data.totalSeats &&
+          request.resource.data.status in ['active', 'full', 'in_progress']
+        )
+      );
+      allow delete: if false;
+
+      // Public-safe roster: NO boardingOtp, NO phoneNumber, NO totalPrice allowed
+      match /coTravellers/{bookingId} {
+        allow read: if isSignedIn();
+        allow create, update: if isSignedIn() &&
+          (
+            request.resource.data.passengerId == request.auth.uid ||
+            get(/databases/$(database)/documents/rides/$(rideId)).data.driverId == request.auth.uid
+          ) &&
+          !request.resource.data.keys().hasAny(['boardingOtp', 'phoneNumber', 'email', 'totalPrice']);
+        allow delete: if isSignedIn() &&
+          (
+            resource.data.passengerId == request.auth.uid ||
+            get(/databases/$(database)/documents/rides/$(rideId)).data.driverId == request.auth.uid
+          );
+      }
+    }
+
+    // ------------------------------------------------------------------
+    // Bookings (strictly private — passenger & driver only; protects OTP!)
+    // ------------------------------------------------------------------
+    match /bookings/{bookingId} {
+      allow read: if isSignedIn() && (
+        resource.data.passengerId == request.auth.uid ||
+        resource.data.driverId == request.auth.uid
+      );
+      allow create: if isSignedIn() &&
+        request.resource.data.passengerId == request.auth.uid &&
+        request.resource.data.seatsBooked is int &&
+        request.resource.data.seatsBooked >= 1 &&
+        request.resource.data.seatsBooked <= 7 &&
+        request.resource.data.status in ['pending', 'confirmed'];
+      allow update: if isSignedIn() &&
+        request.resource.data.passengerId == resource.data.passengerId &&
+        request.resource.data.driverId == resource.data.driverId &&
+        request.resource.data.rideId == resource.data.rideId &&
+        (
+          resource.data.passengerId == request.auth.uid ||
+          resource.data.driverId == request.auth.uid
+        );
+      allow delete: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // Conversations & Messages (participants only)
+    // ------------------------------------------------------------------
+    match /conversations/{conversationId} {
+      allow read: if isSignedIn() && request.auth.uid in resource.data.participantIds;
+      allow create: if isSignedIn() && request.auth.uid in request.resource.data.participantIds;
+      allow update: if isSignedIn() && request.auth.uid in resource.data.participantIds;
+
+      match /messages/{messageId} {
+        allow read: if isSignedIn() &&
+          request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantIds;
+        allow create: if isSignedIn() &&
+          request.resource.data.senderId == request.auth.uid &&
+          request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantIds;
+      }
+    }
+
+    // ------------------------------------------------------------------
+    // Reviews (deterministic ID ${bookingId}_${reviewerId}; immutable)
+    // ------------------------------------------------------------------
+    match /reviews/{reviewId} {
+      allow read: if true;
+      allow create: if isSignedIn() &&
+        request.resource.data.reviewerId == request.auth.uid &&
+        request.resource.data.revieweeId != request.auth.uid &&
+        isValidRating(request.resource.data.rating) &&
+        reviewId == request.resource.data.bookingId + '_' + request.auth.uid;
+      allow update, delete: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // Notifications (recipient-only read/update/delete)
+    // ------------------------------------------------------------------
+    match /notifications/{notificationId} {
+      allow read: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn() &&
+        request.resource.data.userId is string &&
+        request.resource.data.title is string &&
+        request.resource.data.body is string &&
+        request.resource.data.isRead == false;
+      allow update: if isSignedIn() &&
+        resource.data.userId == request.auth.uid &&
+        request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isRead', 'readAt']);
+      allow delete: if isSignedIn() && resource.data.userId == request.auth.uid;
+    }
+
+    // ------------------------------------------------------------------
+    // SOS Alerts (creator create/read; admin resolves)
+    // ------------------------------------------------------------------
+    match /sosAlerts/{alertId} {
+      allow read: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn() &&
+        request.resource.data.userId == request.auth.uid &&
+        request.resource.data.status == 'open';
+      allow update, delete: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // Verification Requests (owner creates pending; admin approves/rejects)
+    // ------------------------------------------------------------------
+    match /verificationRequests/{requestId} {
+      allow read: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn() &&
+        request.resource.data.userId == request.auth.uid &&
+        request.resource.data.docType in ['government_id', 'driver_license'] &&
+        request.resource.data.status == 'pending';
+      allow update, delete: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // Trust & Safety Reports (reporter creates open; admin reviews)
+    // ------------------------------------------------------------------
+    match /reports/{reportId} {
+      allow read: if isSignedIn() && resource.data.reporterId == request.auth.uid;
+      allow create: if isSignedIn() &&
+        request.resource.data.reporterId == request.auth.uid &&
+        request.resource.data.reportedUserId != request.auth.uid &&
+        request.resource.data.status == 'open';
+      allow update, delete: if false;
+    }
+
+    // Default deny everything else
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

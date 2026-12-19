@@ -1,9 +1,52 @@
-:root {
-  --font-display:
-    Spline Sans, Inter, ui-sans-serif, system-ui, sans-serif, Apple Color Emoji, Segoe UI Emoji,
-    Segoe UI Symbol, Noto Color Emoji;
-  --font-mono:
-    ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, Liberation Mono, Courier New, monospace;
-  --font-rounded: 'SF Pro Rounded', 'Hiragino Maru Gothic ProN', Meiryo, 'MS PGothic', sans-serif;
-  --font-serif: Georgia, 'Times New Roman', serif;
+@import "tailwindcss";
+@import "nativewind/theme";
+
+@theme {
+  /* Brand & Mode Colors from GoTogether DESIGN.md */
+  --color-primary: #006A62;
+  --color-on-primary: #FFFFFF;
+  --color-primary-container: #D8F6EF;
+  --color-on-primary-container: #00201D;
+  --color-mint-highlight: #10B981;
+
+  --color-amber-bike: #F59E0B;
+  --color-on-amber-bike: #2A1700;
+  --color-amber-container: #FFEEDE;
+  --color-on-amber-container: #472A00;
+
+  /* Surfaces & Text */
+  --color-surface: #F4F8FB;
+  --color-on-surface: #0F172A;
+  --color-surface-card: #FFFFFF;
+  --color-on-surface-card: #0F172A;
+  --color-surface-muted: #E9F0F4;
+  --color-on-surface-muted: #283331;
+  --color-on-surface-variant: #3E4947;
+
+  /* Outlines */
+  --color-outline: #BDC9C6;
+  --color-outline-variant: #D9E5E2;
+
+  /* Semantic Status */
+  --color-success: #047857;
+  --color-on-success: #FFFFFF;
+  --color-success-container: #BEFFDB;
+  --color-on-success-container: #003824;
+
+  --color-warning: #B45309;
+  --color-on-warning: #FFFFFF;
+  --color-warning-container: #FFEEDE;
+  --color-on-warning-container: #472A00;
+
+  --color-error: #BA1A1A;
+  --color-on-error: #FFFFFF;
+  --color-error-container: #FFEDEA;
+  --color-on-error-container: #690005;
+
+  /* Typography */
+  --font-headline: "PlusJakartaSans_700Bold", sans-serif;
+  --font-title: "PlusJakartaSans_600SemiBold", sans-serif;
+  --font-body: "PlusJakartaSans_400Regular", sans-serif;
+  --font-label: "PlusJakartaSans_600SemiBold", sans-serif;
+  --font-mono: "FiraCode_600SemiBold", monospace;
 }

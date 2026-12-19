@@ -1,18 +1,134 @@
-import { DarkTheme, DefaultTheme, ThemeProvider } from 'expo-router';
-import * as SplashScreen from 'expo-splash-screen';
-import { useColorScheme } from 'react-native';
+import '@/global.css';
 
-import { AnimatedSplashOverlay } from '@/components/animated-icon';
-import AppTabs from '@/components/app-tabs';
+import { FiraCode_600SemiBold } from '@expo-google-fonts/fira-code';
+import {
+  PlusJakartaSans_400Regular,
+  PlusJakartaSans_600SemiBold,
+  PlusJakartaSans_700Bold,
+  useFonts,
+} from '@expo-google-fonts/plus-jakarta-sans';
+import { Stack } from 'expo-router';
+import * as SplashScreen from 'expo-splash-screen';
+import { StatusBar } from 'expo-status-bar';
+import React, { useEffect } from 'react';
+import { StyleSheet, Text, View } from 'react-native';
+
+import { PrimaryButton } from '@/components/ui/PrimaryButton';
+import { FontFamily, Palette, Radius, Spacing } from '@/constants/theme';
+import { AuthProvider } from '@/providers/AuthProvider';
+import { PublishProvider } from '@/providers/PublishProvider';
+import { SearchProvider } from '@/providers/SearchProvider';
 
 SplashScreen.preventAutoHideAsync();
 
-export default function TabLayout() {
-  const colorScheme = useColorScheme();
+export function ErrorBoundary({ error, retry }: { error: Error; retry: () => void }) {
   return (
-    <ThemeProvider value={colorScheme === 'dark' ? DarkTheme : DefaultTheme}>
-      <AnimatedSplashOverlay />
-      <AppTabs />
-    </ThemeProvider>
+    <View style={errorStyles.container}>
+      <View style={errorStyles.card}>
+        <Text style={errorStyles.title}>Something went wrong</Text>
+        <Text style={errorStyles.message}>{error.message || 'An unexpected error occurred.'}</Text>
+        <PrimaryButton label="Try Again" onPress={retry} />
+      </View>
+    </View>
+  );
+}
+
+const errorStyles = StyleSheet.create({
+  container: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: Spacing.xl,
+    backgroundColor: Palette.surface,
+  },
+  card: {
+    width: '100%',
+    backgroundColor: Palette.surfaceCard,
+    borderRadius: Radius.xl,
+    borderWidth: 1,
+    borderColor: Palette.outlineVariant,
+    padding: Spacing.xl,
+    gap: Spacing.md,
+  },
+  title: {
+    fontFamily: FontFamily.bold,
+    fontSize: 20,
+    color: Palette.onSurface,
+    textAlign: 'center',
+  },
+  message: {
+    fontFamily: FontFamily.regular,
+    fontSize: 13,
+    lineHeight: 19,
+    color: Palette.onSurfaceVariant,
+    textAlign: 'center',
+  },
+});
+
+export default function RootLayout() {
+  const [fontsLoaded] = useFonts({
+    PlusJakartaSans_400Regular,
+    PlusJakartaSans_600SemiBold,
+    PlusJakartaSans_700Bold,
+    FiraCode_600SemiBold,
+  });
+
+  useEffect(() => {
+    if (fontsLoaded) {
+      SplashScreen.hideAsync();
+    }
+  }, [fontsLoaded]);
+
+  if (!fontsLoaded) {
+    return null;
+  }
+
+  return (
+    <AuthProvider>
+      <SearchProvider>
+        <PublishProvider>
+          <StatusBar style="dark" />
+          <Stack
+            screenOptions={{
+              headerShown: false,
+              contentStyle: { backgroundColor: Palette.surface },
+            }}>
+            <Stack.Screen name="index" />
+            <Stack.Screen name="landing" />
+            <Stack.Screen name="login" />
+            <Stack.Screen name="register" />
+            <Stack.Screen name="otp-verification" />
+            <Stack.Screen name="(tabs)" />
+            <Stack.Screen name="select-origin" options={{ presentation: 'modal' }} />
+            <Stack.Screen name="select-date" options={{ presentation: 'modal' }} />
+            <Stack.Screen name="select-passengers" options={{ presentation: 'modal' }} />
+            <Stack.Screen name="search-results" />
+            <Stack.Screen name="ride-details" />
+            <Stack.Screen name="seat-selection" />
+            <Stack.Screen name="booking-checkout" />
+            <Stack.Screen name="booking-confirmed" />
+            <Stack.Screen name="add-vehicle" />
+            <Stack.Screen name="publish-select-vehicle" />
+            <Stack.Screen name="publish-step-1" />
+            <Stack.Screen name="publish-route-map" />
+            <Stack.Screen name="publish-step-2" />
+            <Stack.Screen name="booked-ride-details" />
+            <Stack.Screen name="manage-published-ride" />
+            <Stack.Screen name="verify-boarding-otp" />
+            <Stack.Screen name="boarding-verified" />
+            <Stack.Screen name="direct-messaging" />
+            <Stack.Screen name="chat-share-location" />
+            <Stack.Screen name="voice-call" />
+            <Stack.Screen name="profile-vehicles" />
+            <Stack.Screen name="verification-status" />
+            <Stack.Screen name="safety-sos" />
+            <Stack.Screen name="settings" />
+            <Stack.Screen name="notifications" />
+            <Stack.Screen name="pooler-profile" />
+            <Stack.Screen name="ride-cancellation" />
+          </Stack>
+        </PublishProvider>
+      </SearchProvider>
+    </AuthProvider>
   );
 }
