@@ -244,6 +244,7 @@ export default function BookingConfirmedScreen() {
                 router.push({
                   pathname: '/voice-call',
                   params: {
+                    role: 'caller',
                     peerName: ride.driverSnapshot.fullName,
                     peerId: ride.driverId,
                     routeLabel: `${ride.origin.city} → ${ride.destination.city}`,

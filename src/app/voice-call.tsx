@@ -1,7 +1,8 @@
 import { MaterialIcons } from '@expo/vector-icons';
+import * as Haptics from 'expo-haptics';
 import { router, useLocalSearchParams } from 'expo-router';
 import React, { useEffect, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Platform, Pressable, StyleSheet, Text, Vibration, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { FontFamily, Palette, Radius, Shadow, Spacing } from '@/constants/theme';
@@ -14,8 +15,20 @@ import {
   startCallSession,
   subscribeToCallSession,
 } from '@/services/calls';
+import { ensurePermission } from '@/services/permissions';
+import { createVoiceEngine, type VoiceEngineController, type VoiceEngineState } from '@/services/voice-engine';
 import type { CallSession, VehicleType } from '@/types/models';
 import { safeBack } from '@/utils/navigation';
+import { startWebRingtone } from '@/utils/ringtone';
+
+function stopNativeVibration() {
+  if (Platform.OS === 'web') return;
+  try {
+    Vibration.cancel();
+  } catch {
+    // Ignore on platforms without vibration support
+  }
+}
 
 function formatCallId(uid?: string): string {
   if (!uid) return 'GT-PRIVATE';
@@ -44,14 +57,15 @@ export default function VoiceCallScreen() {
 
   const [session, setSession] = useState<CallSession | null>(null);
   const [activeCallId, setActiveCallId] = useState<string | null>(initialCallId || null);
-  const [audioStatus, setAudioStatus] = useState<'signaling' | 'token_ready' | 'dev_build_needed'>(
-    'signaling'
-  );
+  const [audioStatus, setAudioStatus] = useState<VoiceEngineState>('idle');
+  const [audioDetail, setAudioDetail] = useState<string>('');
   const [isMuted, setIsMuted] = useState(false);
   const [isSpeaker, setIsSpeaker] = useState(false);
   const [seconds, setSeconds] = useState(0);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [micReady, setMicReady] = useState<boolean | null>(null);
   const startedRef = useRef(false);
+  const voiceEngineRef = useRef<VoiceEngineController | null>(null);
 
   const isCallee = role === 'callee';
   const mode: VehicleType = vehicleType === 'bike' ? 'bike' : 'car';
@@ -88,18 +102,96 @@ export default function VoiceCallScreen() {
     return unsub;
   }, [activeCallId]);
 
-  // Request LiveKit room token once call is accepted (graceful fallback if dev build / LiveKit not set up)
+  // Request LiveKit room token and connect real two-way audio once call is accepted
   useEffect(() => {
     if (session?.status !== 'accepted') return;
     let active = true;
-    requestLiveKitCallToken(session.roomName).then((tok) => {
-      if (!active) return;
-      setAudioStatus(tok ? 'token_ready' : 'dev_build_needed');
+    const engine = createVoiceEngine({
+      onStateChange: (state, detail) => {
+        if (!active) return;
+        setAudioStatus(state);
+        setAudioDetail(detail || '');
+      },
     });
+    voiceEngineRef.current = engine;
+
+    const startAudio = async () => {
+      if (Platform.OS === 'web') {
+        const ok = await ensurePermission('microphone', { silent: true });
+        if (!active) return;
+        setMicReady(ok);
+        if (!ok) {
+          setAudioStatus('error');
+          setAudioDetail('Microphone permission blocked in browser. Allow Mic and call again.');
+          return;
+        }
+      }
+
+      setAudioStatus('connecting');
+      setAudioDetail('Fetching secure room token...');
+      const tokRes = await requestLiveKitCallToken(session.roomName);
+      if (!active) return;
+      if (!tokRes.data) {
+        setAudioStatus('error');
+        setAudioDetail(tokRes.error || 'Unable to fetch LiveKit call token.');
+        return;
+      }
+      await engine.connect(tokRes.data.serverUrl, tokRes.data.token);
+    };
+
+    startAudio();
+
     return () => {
       active = false;
+      engine.disconnect().catch(() => {});
+      if (voiceEngineRef.current === engine) {
+        voiceEngineRef.current = null;
+      }
     };
   }, [session?.status, session?.roomName]);
+
+  // Ringing haptic/vibration pulse on native + Web Audio ringtone/ringback on web
+  useEffect(() => {
+    if (session?.status !== 'ringing') {
+      stopNativeVibration();
+      return;
+    }
+
+    const stopTone = startWebRingtone(isCallee ? 'incoming' : 'outgoing');
+    let pulse: ReturnType<typeof setInterval> | null = null;
+
+    if (Platform.OS !== 'web') {
+      if (isCallee) {
+        try {
+          Vibration.vibrate([0, 700, 600], true);
+        } catch {
+          // Ignore if device blocks vibration
+        }
+      } else {
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+      }
+      pulse = setInterval(() => {
+        Haptics.impactAsync(
+          isCallee ? Haptics.ImpactFeedbackStyle.Heavy : Haptics.ImpactFeedbackStyle.Light
+        ).catch(() => {});
+      }, 2000);
+    }
+
+    return () => {
+      stopTone();
+      if (pulse) clearInterval(pulse);
+      stopNativeVibration();
+    };
+  }, [session?.status, isCallee]);
+
+  // Auto-mark unanswered call as missed after 60 seconds on caller side
+  useEffect(() => {
+    if (isCallee || !activeCallId || session?.status !== 'ringing') return;
+    const timeout = setTimeout(() => {
+      endCallSession(activeCallId, 'missed').catch(() => {});
+    }, 60_000);
+    return () => clearTimeout(timeout);
+  }, [isCallee, activeCallId, session?.status]);
 
   // Only tick call timer while call is accepted
   useEffect(() => {
@@ -110,12 +202,29 @@ export default function VoiceCallScreen() {
     return () => clearInterval(timer);
   }, [session?.status]);
 
+  const handleToggleMute = () => {
+    setIsMuted((prev) => {
+      const next = !prev;
+      voiceEngineRef.current?.setMuted(next).catch(() => {});
+      return next;
+    });
+  };
+
+  const handleToggleSpeaker = () => {
+    setIsSpeaker((prev) => {
+      const next = !prev;
+      voiceEngineRef.current?.setSpeaker(next).catch(() => {});
+      return next;
+    });
+  };
+
   const handleAccept = async () => {
     if (!activeCallId) return;
     await answerCallSession(activeCallId).catch(() => {});
   };
 
   const handleDecline = async () => {
+    voiceEngineRef.current?.disconnect().catch(() => {});
     if (activeCallId) {
       await declineCallSession(activeCallId).catch(() => {});
     }
@@ -123,6 +232,7 @@ export default function VoiceCallScreen() {
   };
 
   const handleEnd = async () => {
+    voiceEngineRef.current?.disconnect().catch(() => {});
     if (activeCallId && session && session.status !== 'ended' && session.status !== 'declined') {
       await endCallSession(activeCallId, session.status === 'ringing' ? 'missed' : 'ended').catch(
         () => {}
@@ -153,11 +263,7 @@ export default function VoiceCallScreen() {
           ? 'Incoming Private ID Call...'
           : 'Ringing...'
         : session.status === 'accepted'
-          ? `${mm}:${ss} • Connected${
-              audioStatus === 'token_ready'
-                ? ' (LiveKit audio ready)'
-                : ' (Live signaling • Audio needs LiveKit dev build)'
-            }`
+          ? `${mm}:${ss} • Connected`
           : session.status === 'declined'
             ? 'Call declined'
             : session.status === 'missed'
@@ -211,6 +317,49 @@ export default function VoiceCallScreen() {
           {statusLabel}
         </Text>
 
+        {session?.status === 'accepted' ? (
+          <View
+            style={[
+              styles.audioNotice,
+              (audioStatus === 'peer_joined' || audioStatus === 'connected') &&
+                styles.audioNoticeLive,
+              audioStatus === 'error' && styles.audioNoticeError,
+            ]}>
+            <MaterialIcons
+              name={
+                audioStatus === 'peer_joined'
+                  ? 'graphic-eq'
+                  : audioStatus === 'connected'
+                    ? 'mic'
+                    : audioStatus === 'error'
+                      ? 'error-outline'
+                      : 'mic-off'
+              }
+              size={15}
+              color={
+                audioStatus === 'peer_joined' || audioStatus === 'connected'
+                  ? Palette.onSuccessContainer
+                  : audioStatus === 'error'
+                    ? Palette.error
+                    : Palette.onAmberContainer
+              }
+            />
+            <Text
+              style={[
+                styles.audioNoticeText,
+                (audioStatus === 'peer_joined' || audioStatus === 'connected') && {
+                  color: Palette.onSuccessContainer,
+                },
+                audioStatus === 'error' && { color: Palette.error },
+              ]}>
+              {audioDetail ||
+                (Platform.OS === 'web' && micReady === false
+                  ? 'Microphone blocked in browser — allow Mic to enable voice.'
+                  : 'Connecting voice audio...')}
+            </Text>
+          </View>
+        ) : null}
+
         {routeLabel ? (
           <View style={[styles.routePill, Shadow.card]}>
             <MaterialIcons
@@ -245,7 +394,7 @@ export default function VoiceCallScreen() {
         ) : (
           <>
             <View style={styles.controlsRow}>
-              <Pressable onPress={() => setIsMuted((m) => !m)} style={styles.controlItem}>
+              <Pressable onPress={handleToggleMute} style={styles.controlItem}>
                 <View style={[styles.ctrlCircle, isMuted && styles.ctrlCircleActive]}>
                   <MaterialIcons
                     name={isMuted ? 'mic-off' : 'mic'}
@@ -256,7 +405,7 @@ export default function VoiceCallScreen() {
                 <Text style={styles.ctrlLabel}>{isMuted ? 'Muted' : 'Mute'}</Text>
               </Pressable>
 
-              <Pressable onPress={() => setIsSpeaker((s) => !s)} style={styles.controlItem}>
+              <Pressable onPress={handleToggleSpeaker} style={styles.controlItem}>
                 <View style={[styles.ctrlCircle, isSpeaker && styles.ctrlCircleActive]}>
                   <MaterialIcons
                     name="volume-up"
@@ -358,6 +507,30 @@ const styles = StyleSheet.create({
   },
   idText: { fontFamily: FontFamily.monoSemiBold, fontSize: 12, color: Palette.onSurface },
   timer: { fontFamily: FontFamily.monoSemiBold, fontSize: 12, color: Palette.primary, textAlign: 'center' },
+  audioNotice: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    maxWidth: 320,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: 8,
+    borderRadius: Radius.lg,
+    backgroundColor: Palette.amberContainer,
+  },
+  audioNoticeLive: {
+    backgroundColor: Palette.successContainer,
+  },
+  audioNoticeError: {
+    backgroundColor: Palette.errorContainer,
+  },
+  audioNoticeText: {
+    flex: 1,
+    fontFamily: FontFamily.regular,
+    fontSize: 11,
+    lineHeight: 16,
+    color: Palette.onAmberContainer,
+    textAlign: 'center',
+  },
   routePill: {
     flexDirection: 'row',
     alignItems: 'center',

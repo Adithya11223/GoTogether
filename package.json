@@ -28,6 +28,7 @@
     "expo-web-browser": "~58.1.0",
     "firebase": "^13.5.1",
     "geofire-common": "^6.0.0",
+    "livekit-client": "^2.26.3",
     "lucide-react-native": "^1.94.0",
     "nativewind": "5.0.0-rc.2",
     "react": "19.3.0",

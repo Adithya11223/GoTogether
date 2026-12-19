@@ -49,9 +49,9 @@ Deno.serve(async (req: Request) => {
     return jsonResponse({ error: "Unauthorized: valid Firebase ID token required." }, 401);
   }
 
-  const livekitUrl = Deno.env.get("LIVEKIT_URL");
-  const livekitApiKey = Deno.env.get("LIVEKIT_API_KEY");
-  const livekitApiSecret = Deno.env.get("LIVEKIT_API_SECRET");
+  const livekitUrl = Deno.env.get("LIVEKIT_URL")?.trim();
+  const livekitApiKey = Deno.env.get("LIVEKIT_API_KEY")?.trim();
+  const livekitApiSecret = Deno.env.get("LIVEKIT_API_SECRET")?.trim();
   if (!livekitUrl || !livekitApiKey || !livekitApiSecret) {
     return jsonResponse({ error: "LiveKit secrets not configured yet." }, 503);
   }
@@ -65,6 +65,7 @@ Deno.serve(async (req: Request) => {
 
     const secret = new TextEncoder().encode(livekitApiSecret);
     const maskedIdentity = `GT-${uid.slice(0, 8)}`;
+    const nowSec = Math.floor(Date.now() / 1000);
 
     // LiveKit-compatible HS256 JWT (10 min expiry, audio-only private room)
     const token = await new SignJWT({
@@ -78,8 +79,9 @@ Deno.serve(async (req: Request) => {
       .setProtectedHeader({ alg: "HS256", typ: "JWT" })
       .setIssuer(livekitApiKey)
       .setSubject(maskedIdentity)
-      .setIssuedAt()
-      .setExpirationTime("10m")
+      .setIssuedAt(nowSec)
+      .setNotBefore(nowSec - 10)
+      .setExpirationTime(nowSec + 600)
       .sign(secret);
 
     return jsonResponse({ token, serverUrl: livekitUrl, roomName });

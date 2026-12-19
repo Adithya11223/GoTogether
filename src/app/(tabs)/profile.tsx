@@ -25,6 +25,7 @@ import { useAuth } from '@/providers/AuthProvider';
 import { signOut } from '@/services/auth';
 import { getUserReviews } from '@/services/reviews';
 import { uploadImageAsync } from '@/services/storage';
+import { ensurePermission } from '@/services/permissions';
 import { getUserVehicles, updateUserProfile } from '@/services/users';
 import type { Review } from '@/types/models';
 import { formatZodError, userProfileUpdateSchema } from '@/utils/validators';
@@ -142,11 +143,8 @@ export default function ProfileTabScreen() {
 
   const handleChangeAvatar = async () => {
     if (!user) return;
-    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!permission.granted) {
-      Alert.alert('Permission needed', 'Allow photo access to update your profile picture.');
-      return;
-    }
+    const allowed = await ensurePermission('photos');
+    if (!allowed) return;
 
     const res = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ['images'],

@@ -103,31 +103,37 @@ export function subscribeToCallSession(
  */
 export function subscribeToIncomingCalls(
   userId: string,
-  onChange: (call: CallSession | null) => void
+  onChange: (call: CallSession | null) => void,
+  onError?: (err: Error) => void
 ) {
   if (!db) {
     onChange(null);
     return () => {};
   }
 
-  const q = query(
-    collection(db, CALLS_COLLECTION),
-    where('calleeId', '==', userId),
-    where('status', '==', 'ringing')
-  );
+  // Query single field (calleeId) to avoid any composite-index delay; filter fresh ringing client-side
+  const q = query(collection(db, CALLS_COLLECTION), where('calleeId', '==', userId));
 
   return onSnapshot(
     q,
     (snapshot) => {
       const now = Date.now();
-      // Ignore stale ringing calls older than 90 seconds
+      // Ignore stale ringing calls older than 3 minutes, while tolerating clock skew
       const fresh = snapshot.docs
         .map((d) => d.data() as CallSession)
-        .filter((c) => now - c.createdAt < 90_000)
-        .sort((a, b) => b.createdAt - a.createdAt);
+        .filter((c) => {
+          if (c.status !== 'ringing') return false;
+          const age = now - (c.createdAt || 0);
+          return age < 180_000 && age > -180_000;
+        })
+        .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
       onChange(fresh[0] ?? null);
     },
-    () => onChange(null)
+    (err) => {
+      console.warn('Incoming call listener error:', err);
+      onError?.(err);
+      onChange(null);
+    }
   );
 }
 
@@ -170,12 +176,22 @@ export interface LiveKitTokenResponse {
   roomName: string;
 }
 
+export interface LiveKitTokenResult {
+  data: LiveKitTokenResponse | null;
+  error?: string;
+}
+
 /**
  * Requests a short-lived private LiveKit audio room token from the Supabase Edge Function
  * (`call-token`). Never exposes phone numbers or LiveKit secrets to the mobile app.
  */
-export async function requestLiveKitCallToken(roomName: string): Promise<LiveKitTokenResponse | null> {
-  if (!SUPABASE_URL || !SUPABASE_PUBLISHABLE_KEY || !auth?.currentUser) return null;
+export async function requestLiveKitCallToken(roomName: string): Promise<LiveKitTokenResult> {
+  if (!SUPABASE_URL || !SUPABASE_PUBLISHABLE_KEY) {
+    return { data: null, error: 'Supabase URL/key missing in app config.' };
+  }
+  if (!auth?.currentUser) {
+    return { data: null, error: 'Sign in required to start voice audio.' };
+  }
   try {
     const firebaseToken = await auth.currentUser.getIdToken();
     const res = await fetch(`${SUPABASE_URL}/functions/v1/call-token`, {
@@ -187,15 +203,30 @@ export async function requestLiveKitCallToken(roomName: string): Promise<LiveKit
       },
       body: JSON.stringify({ roomName }),
     });
-    if (!res.ok) return null;
-    const data = (await res.json()) as Partial<LiveKitTokenResponse>;
-    if (!data.token || !data.serverUrl) return null;
-    return {
-      token: data.token,
-      serverUrl: data.serverUrl,
-      roomName: data.roomName || roomName,
+    const body = (await res.json().catch(() => ({}))) as Partial<LiveKitTokenResponse> & {
+      error?: string;
+      message?: string;
     };
-  } catch {
-    return null;
+    if (!res.ok) {
+      return {
+        data: null,
+        error: body.error || body.message || `call-token returned HTTP ${res.status}`,
+      };
+    }
+    if (!body.token || !body.serverUrl) {
+      return { data: null, error: 'call-token response missing token or serverUrl.' };
+    }
+    return {
+      data: {
+        token: body.token,
+        serverUrl: body.serverUrl,
+        roomName: body.roomName || roomName,
+      },
+    };
+  } catch (err) {
+    return {
+      data: null,
+      error: err instanceof Error ? err.message : 'Network error requesting call token.',
+    };
   }
 }

@@ -20,6 +20,7 @@ import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { FontFamily, Palette, Radius, Shadow, Spacing } from '@/constants/theme';
 import { useAuth } from '@/providers/AuthProvider';
 import { logSosAlert } from '@/services/safety';
+import { ensurePermission } from '@/services/permissions';
 import { updateUserProfile } from '@/services/users';
 import { TrustedContact } from '@/types/models';
 import { formatZodError, trustedContactSchema } from '@/utils/validators';
@@ -42,8 +43,8 @@ export default function SafetySosScreen() {
       let locationText = 'Location unavailable';
       let latitude: number | undefined;
       let longitude: number | undefined;
-      const perm = await Location.requestForegroundPermissionsAsync();
-      if (perm.status === 'granted') {
+      const allowed = await ensurePermission('location', { silent: true });
+      if (allowed) {
         const pos = await Location.getCurrentPositionAsync({
           accuracy: Location.Accuracy.Balanced,
         });

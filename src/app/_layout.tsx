@@ -12,6 +12,7 @@ import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import React, { useEffect } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
+import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { IncomingCallBanner } from '@/components/ui/IncomingCallBanner';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
@@ -85,52 +86,55 @@ export default function RootLayout() {
   }
 
   return (
-    <AuthProvider>
-      <SearchProvider>
-        <PublishProvider>
-          <StatusBar style="dark" />
-          <Stack
-            screenOptions={{
-              headerShown: false,
-              contentStyle: { backgroundColor: Palette.surface },
-            }}>
-            <Stack.Screen name="index" />
-            <Stack.Screen name="landing" />
-            <Stack.Screen name="login" />
-            <Stack.Screen name="register" />
-            <Stack.Screen name="otp-verification" />
-            <Stack.Screen name="(tabs)" />
-            <Stack.Screen name="select-origin" options={{ presentation: 'modal' }} />
-            <Stack.Screen name="select-date" options={{ presentation: 'modal' }} />
-            <Stack.Screen name="select-passengers" options={{ presentation: 'modal' }} />
-            <Stack.Screen name="search-results" />
-            <Stack.Screen name="ride-details" />
-            <Stack.Screen name="seat-selection" />
-            <Stack.Screen name="booking-checkout" />
-            <Stack.Screen name="booking-confirmed" />
-            <Stack.Screen name="add-vehicle" />
-            <Stack.Screen name="publish-select-vehicle" />
-            <Stack.Screen name="publish-step-1" />
-            <Stack.Screen name="publish-route-map" />
-            <Stack.Screen name="publish-step-2" />
-            <Stack.Screen name="booked-ride-details" />
-            <Stack.Screen name="manage-published-ride" />
-            <Stack.Screen name="verify-boarding-otp" />
-            <Stack.Screen name="boarding-verified" />
-            <Stack.Screen name="direct-messaging" />
-            <Stack.Screen name="chat-share-location" />
-            <Stack.Screen name="voice-call" />
-            <Stack.Screen name="profile-vehicles" />
-            <Stack.Screen name="verification-status" />
-            <Stack.Screen name="safety-sos" />
-            <Stack.Screen name="settings" />
-            <Stack.Screen name="notifications" />
-            <Stack.Screen name="pooler-profile" />
-            <Stack.Screen name="ride-cancellation" />
-          </Stack>
-          <IncomingCallBanner />
-        </PublishProvider>
-      </SearchProvider>
-    </AuthProvider>
+    <SafeAreaProvider>
+      <AuthProvider>
+        <SearchProvider>
+          <PublishProvider>
+            <StatusBar style="dark" />
+            <Stack
+              screenOptions={{
+                headerShown: false,
+                contentStyle: { backgroundColor: Palette.surface },
+              }}>
+              <Stack.Screen name="index" />
+              <Stack.Screen name="landing" />
+              <Stack.Screen name="login" />
+              <Stack.Screen name="register" />
+              <Stack.Screen name="otp-verification" />
+              <Stack.Screen name="(tabs)" />
+              <Stack.Screen name="select-origin" options={{ presentation: 'modal' }} />
+              <Stack.Screen name="select-date" options={{ presentation: 'modal' }} />
+              <Stack.Screen name="select-passengers" options={{ presentation: 'modal' }} />
+              <Stack.Screen name="search-results" />
+              <Stack.Screen name="ride-details" />
+              <Stack.Screen name="seat-selection" />
+              <Stack.Screen name="booking-checkout" />
+              <Stack.Screen name="booking-confirmed" />
+              <Stack.Screen name="add-vehicle" />
+              <Stack.Screen name="publish-select-vehicle" />
+              <Stack.Screen name="publish-step-1" />
+              <Stack.Screen name="publish-route-map" />
+              <Stack.Screen name="publish-step-2" />
+              <Stack.Screen name="booked-ride-details" />
+              <Stack.Screen name="manage-published-ride" />
+              <Stack.Screen name="verify-boarding-otp" />
+              <Stack.Screen name="boarding-verified" />
+              <Stack.Screen name="direct-messaging" />
+              <Stack.Screen name="chat-share-location" />
+              <Stack.Screen name="voice-call" />
+              <Stack.Screen name="profile-vehicles" />
+              <Stack.Screen name="verification-status" />
+              <Stack.Screen name="safety-sos" />
+              <Stack.Screen name="settings" />
+              <Stack.Screen name="permissions" />
+              <Stack.Screen name="notifications" />
+              <Stack.Screen name="pooler-profile" />
+              <Stack.Screen name="ride-cancellation" />
+            </Stack>
+            <IncomingCallBanner />
+          </PublishProvider>
+        </SearchProvider>
+      </AuthProvider>
+    </SafeAreaProvider>
   );
 }

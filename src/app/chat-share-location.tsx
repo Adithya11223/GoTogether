@@ -21,6 +21,7 @@ import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { FontFamily, Palette, Radius, Shadow, Spacing } from '@/constants/theme';
 import { useAuth } from '@/providers/AuthProvider';
 import { sendChatMessage } from '@/services/chat';
+import { ensurePermission } from '@/services/permissions';
 import { uploadImageAsync } from '@/services/storage';
 import { LocationPoint } from '@/types/models';
 
@@ -42,9 +43,8 @@ export default function ChatShareLocationScreen() {
   const handleDetectGps = async () => {
     setIsLocating(true);
     try {
-      const { status } = await Location.requestForegroundPermissionsAsync();
-      if (status !== 'granted') {
-        Alert.alert('Permission needed', 'Enable location access to share your pickup pin.');
+      const allowed = await ensurePermission('location');
+      if (!allowed) {
         return;
       }
       const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
@@ -76,12 +76,8 @@ export default function ChatShareLocationScreen() {
   };
 
   const handlePickImage = async (fromCamera: boolean) => {
-    const permission = fromCamera
-      ? await ImagePicker.requestCameraPermissionsAsync()
-      : await ImagePicker.requestMediaLibraryPermissionsAsync();
-
-    if (!permission.granted) {
-      Alert.alert('Permission needed', 'Allow access to share a photo in chat.');
+    const allowed = await ensurePermission(fromCamera ? 'camera' : 'photos');
+    if (!allowed) {
       return;
     }
 

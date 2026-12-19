@@ -20,6 +20,7 @@ import { FontFamily, Palette, Radius, Shadow, Spacing } from '@/constants/theme'
 import { usePublish } from '@/providers/PublishProvider';
 import { useSearch } from '@/providers/SearchProvider';
 import { isGoogleMapsConfigured, searchPlaces } from '@/services/location-search';
+import { ensurePermission } from '@/services/permissions';
 import { LocationPoint } from '@/types/models';
 import { computeGeohash } from '@/utils/ride-matching';
 
@@ -104,12 +105,8 @@ export default function SelectOriginScreen() {
   const handleUseCurrentLocation = async () => {
     setIsLocating(true);
     try {
-      const { status } = await Location.requestForegroundPermissionsAsync();
-      if (status !== 'granted') {
-        Alert.alert(
-          'Location permission needed',
-          'Enable location access to detect your exact pickup point automatically.'
-        );
+      const allowed = await ensurePermission('location');
+      if (!allowed) {
         return;
       }
 

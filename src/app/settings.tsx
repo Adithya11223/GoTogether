@@ -152,6 +152,20 @@ export default function SettingsScreen() {
           </View>
         </View>
 
+        {/* App Permissions */}
+        <Pressable
+          onPress={() => router.push('/permissions')}
+          style={[styles.card, styles.linkRow, Shadow.card]}>
+          <View style={styles.permIcon}>
+            <MaterialIcons name="admin-panel-settings" size={22} color={Palette.primary} />
+          </View>
+          <View style={styles.flex}>
+            <Text style={styles.rowTitle}>App Permissions</Text>
+            <Text style={styles.sub}>Location, Photos, Camera &amp; Microphone</Text>
+          </View>
+          <MaterialIcons name="chevron-right" size={22} color={Palette.onSurfaceVariant} />
+        </Pressable>
+
         {/* Travel Role */}
         <View style={[styles.card, Shadow.card]}>
           <Text style={styles.cardTitle}>Travel Role</Text>
@@ -209,6 +223,15 @@ const styles = StyleSheet.create({
   switchRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   divider: { height: 1, backgroundColor: Palette.outlineVariant },
   roleRow: { flexDirection: 'row', gap: Spacing.sm },
+  linkRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
+  permIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: Palette.primaryContainer,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   roleChip: {
     flex: 1,
     alignItems: 'center',

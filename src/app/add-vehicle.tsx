@@ -23,6 +23,7 @@ import { FontFamily, Palette, Radius, Shadow, Spacing } from '@/constants/theme'
 import { useAuth } from '@/providers/AuthProvider';
 import { usePublish } from '@/providers/PublishProvider';
 import { uploadImageAsync } from '@/services/storage';
+import { ensurePermission } from '@/services/permissions';
 import { addVehicle } from '@/services/users';
 import { VehicleType } from '@/types/models';
 import { getFriendlyFirebaseError } from '@/utils/error-messages';
@@ -64,11 +65,8 @@ export default function AddVehicleScreen() {
   const selectedCarCap = CAR_CAPACITIES.find((c) => c.total === capacity) ?? CAR_CAPACITIES[0];
 
   const handlePickPhoto = async () => {
-    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!permission.granted) {
-      Alert.alert('Permission needed', 'Allow photo library access to upload a vehicle photo.');
-      return;
-    }
+    const allowed = await ensurePermission('photos');
+    if (!allowed) return;
 
     const result = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ['images'],

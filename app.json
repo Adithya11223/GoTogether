@@ -18,7 +18,15 @@
         "backgroundColor": "#FFFFFF",
         "foregroundImage": "./assets/images/gotogether-icon.png"
       },
-      "predictiveBackGestureEnabled": false
+      "predictiveBackGestureEnabled": false,
+      "permissions": [
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_FINE_LOCATION",
+        "CAMERA",
+        "RECORD_AUDIO",
+        "MODIFY_AUDIO_SETTINGS",
+        "POST_NOTIFICATIONS"
+      ]
     },
     "web": {
       "output": "server",
@@ -43,7 +51,9 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "GoTogether accesses your photos so you can upload profile pictures, vehicle photos, and verification documents."
+          "photosPermission": "GoTogether accesses your photos so you can upload profile pictures, vehicle photos, and verification documents.",
+          "cameraPermission": "GoTogether uses your camera to take verification document photos, vehicle photos, and pickup landmark pictures in chat.",
+          "microphonePermission": "GoTogether uses your microphone for private ID voice calls with matched co-travellers without sharing your phone number."
         }
       ]
     ],

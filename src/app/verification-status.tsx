@@ -17,6 +17,7 @@ import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { FontFamily, Palette, Radius, Shadow, Spacing } from '@/constants/theme';
 import { useAuth } from '@/providers/AuthProvider';
 import { uploadImageAsync } from '@/services/storage';
+import { ensurePermission } from '@/services/permissions';
 import {
   getUserVerificationRequests,
   submitVerificationRequest,
@@ -48,11 +49,8 @@ export default function VerificationStatusScreen() {
 
   const handleUploadDoc = async (docType: 'id' | 'dl') => {
     if (!user) return;
-    const permission = await ImagePicker.requestMediaLibraryPermissionsAsync();
-    if (!permission.granted) {
-      Alert.alert('Permission needed', 'Allow photo library access to upload your document.');
-      return;
-    }
+    const allowed = await ensurePermission('photos');
+    if (!allowed) return;
 
     const res = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ['images'],
