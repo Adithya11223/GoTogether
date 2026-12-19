@@ -1,11 +1,20 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { FontFamily, Palette, Radius, Shadow, Spacing } from '@/constants/theme';
 import { useAuth } from '@/providers/AuthProvider';
+import {
+  answerCallSession,
+  declineCallSession,
+  endCallSession,
+  requestLiveKitCallToken,
+  startCallSession,
+  subscribeToCallSession,
+} from '@/services/calls';
+import type { CallSession, VehicleType } from '@/types/models';
 import { safeBack } from '@/utils/navigation';
 
 function formatCallId(uid?: string): string {
@@ -14,26 +23,115 @@ function formatCallId(uid?: string): string {
 }
 
 export default function VoiceCallScreen() {
-  const { peerName, peerId, routeLabel, vehicleType } = useLocalSearchParams<{
+  const {
+    callId: initialCallId,
+    role,
+    conversationId,
+    peerName,
+    peerId,
+    routeLabel,
+    vehicleType,
+  } = useLocalSearchParams<{
+    callId?: string;
+    role?: 'caller' | 'callee';
+    conversationId?: string;
     peerName?: string;
     peerId?: string;
     routeLabel?: string;
     vehicleType?: string;
   }>();
-  const { user } = useAuth();
+  const { user, profile } = useAuth();
 
+  const [session, setSession] = useState<CallSession | null>(null);
+  const [activeCallId, setActiveCallId] = useState<string | null>(initialCallId || null);
+  const [audioStatus, setAudioStatus] = useState<'signaling' | 'token_ready' | 'dev_build_needed'>(
+    'signaling'
+  );
   const [isMuted, setIsMuted] = useState(false);
   const [isSpeaker, setIsSpeaker] = useState(false);
   const [seconds, setSeconds] = useState(0);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const startedRef = useRef(false);
 
+  const isCallee = role === 'callee';
+  const mode: VehicleType = vehicleType === 'bike' ? 'bike' : 'car';
+
+  // Caller: create live ringing call session in Firestore
   useEffect(() => {
+    if (isCallee || initialCallId || !user || !peerId || startedRef.current) return;
+    startedRef.current = true;
+    startCallSession({
+      callerId: user.uid,
+      callerName: profile?.fullName || user.displayName || 'GoTogether Member',
+      callerPrivateId: profile?.privateId,
+      calleeId: peerId,
+      calleeName: peerName || 'GoTogether Member',
+      conversationId,
+      routeLabel,
+      vehicleType: mode,
+    })
+      .then((created) => {
+        setSession(created);
+        setActiveCallId(created.id);
+      })
+      .catch((err) => {
+        setErrorMsg(err instanceof Error ? err.message : 'Unable to start call.');
+      });
+  }, [isCallee, initialCallId, user, peerId, peerName, profile, conversationId, routeLabel, mode]);
+
+  // Subscribe to real-time call status updates (ringing -> accepted -> ended/declined)
+  useEffect(() => {
+    if (!activeCallId) return;
+    const unsub = subscribeToCallSession(activeCallId, (next) => {
+      setSession(next);
+    });
+    return unsub;
+  }, [activeCallId]);
+
+  // Request LiveKit room token once call is accepted (graceful fallback if dev build / LiveKit not set up)
+  useEffect(() => {
+    if (session?.status !== 'accepted') return;
+    let active = true;
+    requestLiveKitCallToken(session.roomName).then((tok) => {
+      if (!active) return;
+      setAudioStatus(tok ? 'token_ready' : 'dev_build_needed');
+    });
+    return () => {
+      active = false;
+    };
+  }, [session?.status, session?.roomName]);
+
+  // Only tick call timer while call is accepted
+  useEffect(() => {
+    if (session?.status !== 'accepted') return;
     const timer = setInterval(() => {
       setSeconds((s) => s + 1);
     }, 1000);
     return () => clearInterval(timer);
-  }, []);
+  }, [session?.status]);
 
-  const displayPeer = peerName || 'GoTogether Member';
+  const handleAccept = async () => {
+    if (!activeCallId) return;
+    await answerCallSession(activeCallId).catch(() => {});
+  };
+
+  const handleDecline = async () => {
+    if (activeCallId) {
+      await declineCallSession(activeCallId).catch(() => {});
+    }
+    safeBack('/(tabs)/chat');
+  };
+
+  const handleEnd = async () => {
+    if (activeCallId && session && session.status !== 'ended' && session.status !== 'declined') {
+      await endCallSession(activeCallId, session.status === 'ringing' ? 'missed' : 'ended').catch(
+        () => {}
+      );
+    }
+    safeBack('/(tabs)/chat');
+  };
+
+  const displayPeer = peerName || (isCallee ? session?.callerName : session?.calleeName) || 'GoTogether Member';
   const initials = displayPeer
     .trim()
     .split(/\s+/)
@@ -44,7 +142,31 @@ export default function VoiceCallScreen() {
 
   const mm = String(Math.floor(seconds / 60)).padStart(2, '0');
   const ss = String(seconds % 60).padStart(2, '0');
-  const isBike = vehicleType === 'bike';
+  const isBike = mode === 'bike';
+
+  const statusLabel = errorMsg
+    ? errorMsg
+    : !session
+      ? 'Connecting...'
+      : session.status === 'ringing'
+        ? isCallee
+          ? 'Incoming Private ID Call...'
+          : 'Ringing...'
+        : session.status === 'accepted'
+          ? `${mm}:${ss} • Connected${
+              audioStatus === 'token_ready'
+                ? ' (LiveKit audio ready)'
+                : ' (Live signaling • Audio needs LiveKit dev build)'
+            }`
+          : session.status === 'declined'
+            ? 'Call declined'
+            : session.status === 'missed'
+              ? 'Call cancelled / unanswered'
+              : 'Call ended';
+
+  const showCalleeAnswer = isCallee && session?.status === 'ringing';
+  const callClosed =
+    session?.status === 'ended' || session?.status === 'declined' || session?.status === 'missed';
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
@@ -80,11 +202,13 @@ export default function VoiceCallScreen() {
 
         <View style={styles.idPill}>
           <MaterialIcons name="badge" size={14} color={Palette.primary} />
-          <Text style={styles.idText}>ID: {formatCallId(peerId)}</Text>
+          <Text style={styles.idText}>
+            ID: {(isCallee ? session?.callerPrivateId : session?.calleePrivateId) || formatCallId(peerId)}
+          </Text>
         </View>
 
-        <Text style={styles.timer}>
-          {mm}:{ss} • VoIP preview (WebRTC required for live audio)
+        <Text style={[styles.timer, errorMsg ? { color: Palette.error } : null]}>
+          {statusLabel}
         </Text>
 
         {routeLabel ? (
@@ -99,47 +223,72 @@ export default function VoiceCallScreen() {
         ) : null}
 
         <Text style={styles.yourId}>
-          Your ID: <Text style={styles.mono}>{formatCallId(user?.uid)}</Text> • Mobile Never Shared
+          Your ID:{' '}
+          <Text style={styles.mono}>{profile?.privateId || formatCallId(user?.uid)}</Text> • Mobile
+          Never Shared
         </Text>
       </View>
 
       {/* Call Controls */}
       <View style={[styles.controlsCard, Shadow.nav]}>
-        <View style={styles.controlsRow}>
-          <Pressable onPress={() => setIsMuted((m) => !m)} style={styles.controlItem}>
-            <View style={[styles.ctrlCircle, isMuted && styles.ctrlCircleActive]}>
+        {showCalleeAnswer ? (
+          <View style={styles.answerRow}>
+            <Pressable onPress={handleDecline} style={[styles.endBtn, styles.flex]}>
+              <MaterialIcons name="call-end" size={22} color={Palette.onError} />
+              <Text style={styles.endText}>Decline</Text>
+            </Pressable>
+            <Pressable onPress={handleAccept} style={[styles.acceptBtn, styles.flex]}>
+              <MaterialIcons name="call" size={22} color={Palette.onPrimary} />
+              <Text style={styles.endText}>Accept</Text>
+            </Pressable>
+          </View>
+        ) : (
+          <>
+            <View style={styles.controlsRow}>
+              <Pressable onPress={() => setIsMuted((m) => !m)} style={styles.controlItem}>
+                <View style={[styles.ctrlCircle, isMuted && styles.ctrlCircleActive]}>
+                  <MaterialIcons
+                    name={isMuted ? 'mic-off' : 'mic'}
+                    size={22}
+                    color={isMuted ? Palette.onPrimary : Palette.onSurface}
+                  />
+                </View>
+                <Text style={styles.ctrlLabel}>{isMuted ? 'Muted' : 'Mute'}</Text>
+              </Pressable>
+
+              <Pressable onPress={() => setIsSpeaker((s) => !s)} style={styles.controlItem}>
+                <View style={[styles.ctrlCircle, isSpeaker && styles.ctrlCircleActive]}>
+                  <MaterialIcons
+                    name="volume-up"
+                    size={22}
+                    color={isSpeaker ? Palette.onPrimary : Palette.onSurface}
+                  />
+                </View>
+                <Text style={styles.ctrlLabel}>Speaker</Text>
+              </Pressable>
+
+              <Pressable onPress={() => safeBack('/(tabs)/chat')} style={styles.controlItem}>
+                <View style={styles.ctrlCircle}>
+                  <MaterialIcons name="chat" size={22} color={Palette.onSurface} />
+                </View>
+                <Text style={styles.ctrlLabel}>Message</Text>
+              </Pressable>
+            </View>
+
+            <Pressable
+              onPress={callClosed ? () => safeBack('/(tabs)/chat') : handleEnd}
+              style={[styles.endBtn, callClosed && styles.closeBtn]}>
               <MaterialIcons
-                name={isMuted ? 'mic-off' : 'mic'}
+                name={callClosed ? 'close' : 'call-end'}
                 size={22}
-                color={isMuted ? Palette.onPrimary : Palette.onSurface}
+                color={callClosed ? Palette.onSurface : Palette.onError}
               />
-            </View>
-            <Text style={styles.ctrlLabel}>{isMuted ? 'Muted' : 'Mute'}</Text>
-          </Pressable>
-
-          <Pressable onPress={() => setIsSpeaker((s) => !s)} style={styles.controlItem}>
-            <View style={[styles.ctrlCircle, isSpeaker && styles.ctrlCircleActive]}>
-              <MaterialIcons
-                name="volume-up"
-                size={22}
-                color={isSpeaker ? Palette.onPrimary : Palette.onSurface}
-              />
-            </View>
-            <Text style={styles.ctrlLabel}>Speaker</Text>
-          </Pressable>
-
-          <Pressable onPress={() => safeBack('/(tabs)/chat')} style={styles.controlItem}>
-            <View style={styles.ctrlCircle}>
-              <MaterialIcons name="chat" size={22} color={Palette.onSurface} />
-            </View>
-            <Text style={styles.ctrlLabel}>Message</Text>
-          </Pressable>
-        </View>
-
-        <Pressable onPress={() => safeBack('/(tabs)/chat')} style={styles.endBtn}>
-          <MaterialIcons name="call-end" size={22} color={Palette.onError} />
-          <Text style={styles.endText}>End Call</Text>
-        </Pressable>
+              <Text style={[styles.endText, callClosed && { color: Palette.onSurface }]}>
+                {callClosed ? 'Close' : 'End Call'}
+              </Text>
+            </Pressable>
+          </>
+        )}
       </View>
     </SafeAreaView>
   );
@@ -153,6 +302,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.pageX,
     paddingVertical: Spacing.md,
   },
+  flex: { flex: 1 },
   topBar: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.sm },
   iconCircle: {
     width: 40,
@@ -244,6 +394,16 @@ const styles = StyleSheet.create({
   },
   ctrlCircleActive: { backgroundColor: Palette.primary, borderColor: Palette.primary },
   ctrlLabel: { fontFamily: FontFamily.semiBold, fontSize: 12, color: Palette.onSurfaceVariant },
+  answerRow: { flexDirection: 'row', gap: Spacing.md },
+  acceptBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: 8,
+    paddingVertical: 14,
+    borderRadius: Radius.full,
+    backgroundColor: Palette.success,
+  },
   endBtn: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -252,6 +412,9 @@ const styles = StyleSheet.create({
     paddingVertical: 14,
     borderRadius: Radius.full,
     backgroundColor: Palette.error,
+  },
+  closeBtn: {
+    backgroundColor: Palette.surfaceMuted,
   },
   endText: { fontFamily: FontFamily.semiBold, fontSize: 15, color: Palette.onError },
 });

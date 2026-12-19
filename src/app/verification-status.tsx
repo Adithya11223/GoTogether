@@ -56,8 +56,9 @@ export default function VerificationStatusScreen() {
 
     const res = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ['images'],
-      quality: 0.8,
+      quality: 0.7,
       allowsEditing: true,
+      base64: true,
     });
     if (res.canceled || !res.assets[0]?.uri) return;
 
@@ -66,6 +67,8 @@ export default function VerificationStatusScreen() {
       const url = await uploadImageAsync({
         uri: res.assets[0].uri,
         storagePath: `verifications/${user.uid}/${docType}_${Date.now()}.jpg`,
+        purpose: docType === 'id' ? 'verification_id' : 'verification_dl',
+        base64: res.assets[0].base64 ?? undefined,
       });
       await submitVerificationRequest({
         userId: user.uid,

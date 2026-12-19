@@ -13,6 +13,7 @@ import {
 } from 'firebase/firestore';
 
 import { db, requireDb } from '@/config/firebase';
+import { createNotification } from '@/services/notifications';
 import { ChatMessage, Conversation, ConversationParticipant } from '@/types/models';
 import { stripUndefined } from '@/utils/firestore';
 
@@ -37,10 +38,14 @@ export async function getOrCreateConversation(params: {
   const firestore = requireDb();
   const id = buildConversationId(params.currentUser.uid, params.otherUser.uid, params.rideId);
   const ref = doc(firestore, CONVERSATIONS_COLLECTION, id);
-  const existing = await getDoc(ref);
-
-  if (existing.exists()) {
-    return existing.data() as Conversation;
+  try {
+    const existing = await getDoc(ref);
+    if (existing.exists()) {
+      return existing.data() as Conversation;
+    }
+  } catch (err) {
+    const code = (err as { code?: string })?.code;
+    if (code !== 'permission-denied') throw err;
   }
 
   const now = Date.now();
@@ -174,12 +179,14 @@ export async function sendChatMessage(params: {
   const convRef = doc(firestore, CONVERSATIONS_COLLECTION, params.conversationId);
   const convSnap = await getDoc(convRef);
   let recipientId: string | undefined;
+  let senderName = 'GoTogether Member';
   if (convSnap.exists()) {
     const conv = convSnap.data() as Conversation;
     if (conv.isClosed) {
       throw new Error('This ride chat is closed because the trip has ended.');
     }
     recipientId = conv.participantIds.find((id) => id !== params.senderId);
+    senderName = conv.participants?.[params.senderId]?.fullName || senderName;
   }
 
   const now = Date.now();
@@ -216,6 +223,19 @@ export async function sendChatMessage(params: {
   }
 
   await updateDoc(convRef, convUpdate);
+
+  // Notify recipient so Explore bell dot & Notifications tab update live
+  if (recipientId) {
+    createNotification({
+      userId: recipientId,
+      category: 'chat',
+      type: 'chat_message',
+      title: `Message from ${senderName}`,
+      body: previewText.slice(0, 120),
+      targetRoute: '/direct-messaging',
+      targetParams: { conversationId: params.conversationId },
+    }).catch(() => {});
+  }
 
   return message;
 }

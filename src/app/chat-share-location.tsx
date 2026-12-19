@@ -35,6 +35,7 @@ export default function ChatShareLocationScreen() {
   const [mode, setMode] = useState<'location' | 'attach'>(tab === 'attach' ? 'attach' : 'location');
   const [detectedPoint, setDetectedPoint] = useState<LocationPoint | null>(null);
   const [photoUri, setPhotoUri] = useState<string | null>(null);
+  const [photoBase64, setPhotoBase64] = useState<string | undefined>(undefined);
   const [isLocating, setIsLocating] = useState(false);
   const [isSending, setIsSending] = useState(false);
 
@@ -85,15 +86,17 @@ export default function ChatShareLocationScreen() {
     }
 
     const res = fromCamera
-      ? await ImagePicker.launchCameraAsync({ quality: 0.75, allowsEditing: true })
+      ? await ImagePicker.launchCameraAsync({ quality: 0.7, allowsEditing: true, base64: true })
       : await ImagePicker.launchImageLibraryAsync({
           mediaTypes: ['images'],
-          quality: 0.75,
+          quality: 0.7,
           allowsEditing: true,
+          base64: true,
         });
 
     if (!res.canceled && res.assets[0]?.uri) {
       setPhotoUri(res.assets[0].uri);
+      setPhotoBase64(res.assets[0].base64 ?? undefined);
     }
   };
 
@@ -140,6 +143,8 @@ export default function ChatShareLocationScreen() {
       const imageURL = await uploadImageAsync({
         uri: photoUri,
         storagePath: `chats/${conversationId}/${Date.now()}.jpg`,
+        purpose: 'chat',
+        base64: photoBase64,
       });
       await sendChatMessage({
         conversationId,

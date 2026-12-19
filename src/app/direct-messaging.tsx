@@ -7,6 +7,7 @@ import {
   Alert,
   Image,
   KeyboardAvoidingView,
+  Linking,
   Platform,
   Pressable,
   ScrollView,
@@ -159,6 +160,8 @@ export default function DirectMessagingScreen() {
               router.push({
                 pathname: '/voice-call',
                 params: {
+                  conversationId: conversationId || '',
+                  role: 'caller',
                   peerName,
                   peerId: otherId || '',
                   routeLabel: conversation?.rideSummary
@@ -231,7 +234,15 @@ export default function DirectMessagingScreen() {
                   ) : null}
 
                   {msg.type === 'location' && msg.location ? (
-                    <View style={styles.locBubble}>
+                    <Pressable
+                      onPress={() => {
+                        const lat = msg.location!.latitude;
+                        const lng = msg.location!.longitude;
+                        Linking.openURL(
+                          `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lng}#map=16/${lat}/${lng}`
+                        );
+                      }}
+                      style={styles.locBubble}>
                       <MaterialIcons
                         name="location-on"
                         size={18}
@@ -242,10 +253,11 @@ export default function DirectMessagingScreen() {
                           {msg.location.label}
                         </Text>
                         <Text style={[styles.locCoords, isMine && styles.timeMine]}>
-                          {msg.location.latitude.toFixed(4)}, {msg.location.longitude.toFixed(4)}
+                          Tap to open map • {msg.location.latitude.toFixed(4)},{' '}
+                          {msg.location.longitude.toFixed(4)}
                         </Text>
                       </View>
-                    </View>
+                    </Pressable>
                   ) : msg.text ? (
                     <Text style={[styles.msgText, isMine && styles.msgTextMine]}>{msg.text}</Text>
                   ) : null}

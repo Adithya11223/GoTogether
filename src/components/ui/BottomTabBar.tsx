@@ -1,9 +1,11 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import { Tabs } from 'expo-router';
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { FontFamily, Palette, Radius, Shadow, Spacing } from '@/constants/theme';
+import { useAuth } from '@/providers/AuthProvider';
+import { subscribeToConversations } from '@/services/chat';
 
 type TabBarProps = Parameters<NonNullable<React.ComponentProps<typeof Tabs>['tabBar']>>[0];
 
@@ -19,6 +21,22 @@ const TAB_CONFIG: Record<
 };
 
 export function BottomTabBar({ state, emitter, navigateToTab, insets }: TabBarProps) {
+  const { user } = useAuth();
+  const [unreadChatCount, setUnreadChatCount] = useState(0);
+
+  useEffect(() => {
+    if (!user) return;
+    const unsub = subscribeToConversations(
+      user.uid,
+      (list) => {
+        const total = list.reduce((sum, conv) => sum + (conv.unreadBy?.[user.uid] ?? 0), 0);
+        setUnreadChatCount(total);
+      },
+      () => {}
+    );
+    return unsub;
+  }, [user]);
+
   return (
     <View style={[styles.outer, { bottom: Math.max(insets.bottom, 12) }]} pointerEvents="box-none">
       <View style={[styles.bar, Shadow.nav]}>
@@ -61,11 +79,20 @@ export function BottomTabBar({ state, emitter, navigateToTab, insets }: TabBarPr
               accessibilityState={isFocused ? { selected: true } : {}}
               accessibilityLabel={config.label}
               style={[styles.tabItem, isFocused && styles.tabItemActive]}>
-              <MaterialIcons
-                name={config.icon}
-                size={20}
-                color={isFocused ? Palette.onPrimaryContainer : Palette.onSurfaceVariant}
-              />
+              <View style={styles.iconWrap}>
+                <MaterialIcons
+                  name={config.icon}
+                  size={20}
+                  color={isFocused ? Palette.onPrimaryContainer : Palette.onSurfaceVariant}
+                />
+                {route.name === 'chat' && user && unreadChatCount > 0 ? (
+                  <View style={styles.badge}>
+                    <Text style={styles.badgeText}>
+                      {unreadChatCount > 9 ? '9+' : unreadChatCount}
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
               <Text
                 style={[styles.tabLabel, isFocused && styles.tabLabelActive]}
                 numberOfLines={1}>
@@ -110,6 +137,29 @@ const styles = StyleSheet.create({
   },
   tabItemActive: {
     backgroundColor: Palette.primaryContainer,
+  },
+  iconWrap: {
+    position: 'relative',
+  },
+  badge: {
+    position: 'absolute',
+    top: -4,
+    right: -10,
+    minWidth: 16,
+    height: 16,
+    paddingHorizontal: 4,
+    borderRadius: 8,
+    backgroundColor: Palette.error,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1.5,
+    borderColor: Palette.surfaceCard,
+  },
+  badgeText: {
+    fontFamily: FontFamily.bold,
+    fontSize: 9,
+    lineHeight: 11,
+    color: Palette.onError,
   },
   tabLabel: {
     fontFamily: FontFamily.semiBold,

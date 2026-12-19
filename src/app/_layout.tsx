@@ -13,6 +13,7 @@ import { StatusBar } from 'expo-status-bar';
 import React, { useEffect } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
+import { IncomingCallBanner } from '@/components/ui/IncomingCallBanner';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { FontFamily, Palette, Radius, Spacing } from '@/constants/theme';
 import { AuthProvider } from '@/providers/AuthProvider';
@@ -127,6 +128,7 @@ export default function RootLayout() {
             <Stack.Screen name="pooler-profile" />
             <Stack.Screen name="ride-cancellation" />
           </Stack>
+          <IncomingCallBanner />
         </PublishProvider>
       </SearchProvider>
     </AuthProvider>

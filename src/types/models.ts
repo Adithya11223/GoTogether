@@ -312,6 +312,27 @@ export interface SafetyReport {
   createdAt: number;
 }
 
+export type CallStatus = 'ringing' | 'accepted' | 'declined' | 'ended' | 'missed';
+
+export interface CallSession {
+  id: string;
+  conversationId?: string;
+  roomName: string;
+  callerId: string;
+  callerName: string;
+  callerPrivateId?: string;
+  calleeId: string;
+  calleeName: string;
+  calleePrivateId?: string;
+  routeLabel?: string;
+  vehicleType?: VehicleType;
+  status: CallStatus;
+  createdAt: number;
+  answeredAt?: number;
+  endedAt?: number;
+  updatedAt: number;
+}
+
 export interface Review {
   id: string;
   bookingId: string;
