@@ -158,3 +158,16 @@ export async function getUserReviews(revieweeId: string, maxCount = 30): Promise
     .sort((a, b) => b.createdAt - a.createdAt)
     .slice(0, maxCount);
 }
+
+/**
+ * Loads all reviews submitted for a specific ride (driver & passenger reviews) sorted newest first.
+ */
+export async function getRideReviews(rideId: string): Promise<Review[]> {
+  if (!db || !rideId) return [];
+  const snapshot = await getDocs(
+    query(collection(db, REVIEWS_COLLECTION), where('rideId', '==', rideId))
+  );
+  return snapshot.docs
+    .map((d) => d.data() as Review)
+    .sort((a, b) => b.createdAt - a.createdAt);
+}

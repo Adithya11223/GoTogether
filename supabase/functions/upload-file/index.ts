@@ -114,8 +114,8 @@ Deno.serve(async (req: Request) => {
       bytes = new Uint8Array(await req.arrayBuffer());
     }
 
-    if (bytes.byteLength <= 0 || bytes.byteLength > MAX_BYTES) {
-      return jsonResponse({ error: "File must be between 1 byte and 5 MB." }, 400);
+    if (bytes.byteLength < 100 || bytes.byteLength > MAX_BYTES) {
+      return jsonResponse({ error: "File must be a valid image/document between 100 bytes and 5 MB." }, 400);
     }
 
     const isVerification = purpose === "verification_id" || purpose === "verification_dl";

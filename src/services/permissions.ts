@@ -1,6 +1,7 @@
+import Constants, { ExecutionEnvironment } from 'expo-constants';
 import * as ImagePicker from 'expo-image-picker';
 import * as Location from 'expo-location';
-import { Alert, Linking, Platform } from 'react-native';
+import { Alert, Linking, PermissionsAndroid, Platform } from 'react-native';
 
 export type PermissionKey = 'location' | 'photos' | 'camera' | 'microphone';
 
@@ -161,8 +162,17 @@ export async function checkPermissionInfo(key: PermissionKey): Promise<Permissio
       const webRes = await queryWebPermission('microphone');
       return webRes ?? { status: 'undetermined', canAskAgain: true };
     }
-    // Without expo-audio / native WebRTC dev build, native microphone capture is unavailable in Expo Go
-    return { status: 'unavailable', canAskAgain: true };
+    if (
+      Platform.OS === 'android' &&
+      Constants.executionEnvironment !== ExecutionEnvironment.StoreClient
+    ) {
+      const granted = await PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO);
+      return { status: granted ? 'granted' : 'undetermined', canAskAgain: true };
+    }
+    if (Constants.executionEnvironment === ExecutionEnvironment.StoreClient) {
+      return { status: 'unavailable', canAskAgain: true };
+    }
+    return { status: 'undetermined', canAskAgain: true };
   } catch {
     return { status: 'undetermined', canAskAgain: true };
   }
@@ -237,10 +247,29 @@ export async function requestOsPermission(
       return true;
     }
 
+    if (Platform.OS === 'android' && Constants.executionEnvironment !== ExecutionEnvironment.StoreClient) {
+      const result = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO, {
+        title: 'Microphone Permission',
+        message:
+          'GoTogether uses your microphone for Private ID voice calls without sharing your phone number.',
+        buttonPositive: 'Allow',
+        buttonNegative: 'Not Now',
+      });
+      if (result === PermissionsAndroid.RESULTS.GRANTED) return true;
+      if (!options?.silent && result === PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN) {
+        showBlockedAlert('microphone');
+      }
+      return false;
+    }
+
+    if (Constants.executionEnvironment !== ExecutionEnvironment.StoreClient) {
+      return true;
+    }
+
     if (!options?.silent) {
       Alert.alert(
-        'Microphone permission ready for dev build',
-        'GoTogether declares RECORD_AUDIO & NSMicrophoneUsageDescription for Private ID calling. Live voice streaming requires installing the LiveKit dev build (Expo Go cannot run native WebRTC audio).'
+        'Microphone permission ready for APK build',
+        'GoTogether declares RECORD_AUDIO & NSMicrophoneUsageDescription for Private ID calling. Live voice streaming works inside the installed Android APK (Expo Go cannot run native WebRTC audio).'
       );
     }
     return false;

@@ -1,7 +1,8 @@
 import { Redirect } from 'expo-router';
 import React from 'react';
-import { ActivityIndicator, StyleSheet, View } from 'react-native';
+import { StyleSheet, View } from 'react-native';
 
+import { GoTogetherLoader } from '@/components/ui/GoTogetherLoader';
 import { Palette } from '@/constants/theme';
 import { useAuth } from '@/providers/AuthProvider';
 
@@ -11,7 +12,11 @@ export default function EntryGate() {
   if (isLoading) {
     return (
       <View style={styles.loader}>
-        <ActivityIndicator size="large" color={Palette.primary} />
+        <GoTogetherLoader
+          label="Starting GoTogether..."
+          sublabel="Your car & bike pool companion"
+          icon="car"
+        />
       </View>
     );
   }

@@ -3,7 +3,6 @@ import { format } from 'date-fns';
 import { router, useLocalSearchParams } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import {
-  ActivityIndicator,
   Alert,
   Image,
   Pressable,
@@ -14,20 +13,18 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { Avatar } from '@/components/ui/Avatar';
+import { ErrorStateCard } from '@/components/ui/ErrorStateCard';
+import { GoTogetherLoader } from '@/components/ui/GoTogetherLoader';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { RouteMapView } from '@/components/ui/RouteMapView';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { FontFamily, Palette, Radius, Shadow, Spacing } from '@/constants/theme';
 import { useAuth } from '@/providers/AuthProvider';
 import { getRideById, getRideCoTravellers } from '@/services/rides';
+import { getUserProfile, getVehicleById } from '@/services/users';
 import { CoTraveller, Ride } from '@/types/models';
-
-function getInitials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return '?';
-  if (parts.length === 1) return parts[0][0].toUpperCase();
-  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
-}
+import { logError } from '@/utils/errors';
 
 function formatDuration(minutes?: number): string {
   if (!minutes || minutes <= 0) return 'Direct';
@@ -44,7 +41,14 @@ export default function RideDetailsScreen() {
 
   const [ride, setRide] = useState<Ride | null>(null);
   const [coTravellers, setCoTravellers] = useState<CoTraveller[]>([]);
+  const [vehiclePhotoUrl, setVehiclePhotoUrl] = useState<string | null>(null);
+  const [vehicleImgFailed, setVehicleImgFailed] = useState(false);
+  const [liveDriverRating, setLiveDriverRating] = useState<number | null>(null);
+  const [liveDriverRatingCount, setLiveDriverRatingCount] = useState(0);
+  const [liveDriverPhotoUrl, setLiveDriverPhotoUrl] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(Boolean(rideId));
+  const [loadError, setLoadError] = useState<unknown>(null);
+  const [retryTick, setRetryTick] = useState(0);
 
   useEffect(() => {
     if (!rideId) {
@@ -60,9 +64,33 @@ export default function RideDetailsScreen() {
         if (mounted) {
           setRide(rideDoc);
           setCoTravellers(roster.filter((b) => b.status === 'confirmed'));
+          setVehiclePhotoUrl(rideDoc?.vehicleSnapshot.photoURL || null);
+          setLiveDriverRating(rideDoc?.driverSnapshot.rating ?? null);
+          setLiveDriverPhotoUrl(rideDoc?.driverSnapshot.photoURL || null);
+          setLoadError(null);
+        }
+        // Always pull live driver rating + latest avatar so booking pages reflect real reviews
+        if (mounted && rideDoc?.driverId) {
+          getUserProfile(rideDoc.driverId)
+            .then((dp) => {
+              if (!mounted || !dp) return;
+              setLiveDriverRating(dp.rating ?? null);
+              setLiveDriverRatingCount(dp.ratingCount ?? 0);
+              if (dp.photoURL) setLiveDriverPhotoUrl(dp.photoURL);
+            })
+            .catch(() => {});
+        }
+        // Fallback for older rides published before vehicleSnapshot.photoURL was added
+        if (mounted && rideDoc && !rideDoc.vehicleSnapshot.photoURL && rideDoc.vehicleId) {
+          getVehicleById(rideDoc.vehicleId)
+            .then((v) => {
+              if (mounted && v?.photoURL) setVehiclePhotoUrl(v.photoURL);
+            })
+            .catch(() => {});
         }
       } catch (err) {
-        console.warn('Failed to load ride details:', err);
+        logError('RideDetails.load', err);
+        if (mounted) setLoadError(err);
       } finally {
         if (mounted) setIsLoading(false);
       }
@@ -70,15 +98,33 @@ export default function RideDetailsScreen() {
     return () => {
       mounted = false;
     };
-  }, [rideId]);
+  }, [rideId, retryTick]);
 
   if (isLoading) {
     return (
       <SafeAreaView style={styles.safeArea}>
         <ScreenHeader title="Ride Details" />
-        <View style={styles.centerState}>
-          <ActivityIndicator size="large" color={Palette.primary} />
-          <Text style={styles.stateSub}>Loading ride details...</Text>
+        <GoTogetherLoader
+          label="Loading ride details..."
+          sublabel="Checking seats, host rating & route"
+        />
+      </SafeAreaView>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <SafeAreaView style={styles.safeArea}>
+        <ScreenHeader title="Ride Details" />
+        <View style={{ padding: Spacing.pageX, flex: 1, justifyContent: 'center' }}>
+          <ErrorStateCard
+            error={loadError}
+            onRetry={() => {
+              setIsLoading(true);
+              setLoadError(null);
+              setRetryTick((t) => t + 1);
+            }}
+          />
         </View>
       </SafeAreaView>
     );
@@ -249,15 +295,12 @@ export default function RideDetailsScreen() {
           style={[styles.card, Shadow.card]}>
           <View style={styles.driverRow}>
             <View style={styles.driverLeft}>
-              {ride.driverSnapshot.photoURL ? (
-                <Image source={{ uri: ride.driverSnapshot.photoURL }} style={styles.avatar} />
-              ) : (
-                <View style={[styles.avatar, styles.avatarFallback]}>
-                  <Text style={styles.avatarInitials}>
-                    {getInitials(ride.driverSnapshot.fullName)}
-                  </Text>
-                </View>
-              )}
+              <Avatar
+                uid={ride.driverId}
+                uri={liveDriverPhotoUrl ?? ride.driverSnapshot.photoURL}
+                name={ride.driverSnapshot.fullName}
+                size={48}
+              />
               <View style={styles.flex}>
                 <View style={styles.nameRow}>
                   <Text style={styles.driverName} numberOfLines={1}>
@@ -268,8 +311,12 @@ export default function RideDetailsScreen() {
                   ) : null}
                 </View>
                 <Text style={styles.stopSub}>
-                  {ride.driverSnapshot.rating !== null
-                    ? `${ride.driverSnapshot.rating.toFixed(1)} ★ rating`
+                  {liveDriverRating !== null
+                    ? liveDriverRatingCount > 0
+                      ? `${liveDriverRating.toFixed(1)} ★ (${liveDriverRatingCount} ${
+                          liveDriverRatingCount === 1 ? 'review' : 'reviews'
+                        })`
+                      : `${liveDriverRating.toFixed(1)} ★ rating`
                     : 'New GoTogether pooler'}
                 </Text>
               </View>
@@ -312,18 +359,12 @@ export default function RideDetailsScreen() {
                   key={traveller.bookingId}
                   style={[styles.travellerRow, idx > 0 && styles.travellerBorder]}>
                   <View style={styles.travellerLeft}>
-                    {traveller.photoURL ? (
-                      <Image
-                        source={{ uri: traveller.photoURL }}
-                        style={styles.smallAvatar}
-                      />
-                    ) : (
-                      <View style={[styles.smallAvatar, styles.avatarFallback]}>
-                        <Text style={styles.smallInitials}>
-                          {getInitials(traveller.fullName)}
-                        </Text>
-                      </View>
-                    )}
+                    <Avatar
+                      uid={traveller.passengerId}
+                      uri={traveller.photoURL}
+                      name={traveller.fullName}
+                      size={36}
+                    />
                     <View style={styles.flex}>
                       <Text style={styles.travellerName} numberOfLines={1}>
                         {traveller.fullName}
@@ -357,16 +398,22 @@ export default function RideDetailsScreen() {
             </View>
           </View>
 
-          <View style={styles.vehicleRow}>
+          <View style={styles.vehicleCoverWrap}>
             <Image
               source={
-                isBike
-                  ? require('@/assets/images/vehicle-bike.jpg')
-                  : require('@/assets/images/vehicle-car.jpg')
+                vehiclePhotoUrl && !vehicleImgFailed
+                  ? { uri: vehiclePhotoUrl }
+                  : isBike
+                    ? require('@/assets/images/vehicle-bike.jpg')
+                    : require('@/assets/images/vehicle-car.jpg')
               }
-              style={styles.vehicleImg}
+              onError={() => setVehicleImgFailed(true)}
+              style={styles.vehicleCoverImg}
               resizeMode="cover"
             />
+          </View>
+
+          <View style={styles.vehicleRow}>
             <View style={styles.flex}>
               <Text style={styles.vehicleTitle} numberOfLines={1}>
                 {ride.vehicleSnapshot.make} {ride.vehicleSnapshot.model}
@@ -607,6 +654,16 @@ const styles = StyleSheet.create({
   seatBadgeText: { fontFamily: FontFamily.semiBold, fontSize: 11 },
   carSeatText: { color: Palette.onSuccessContainer },
   bikeSeatText: { color: Palette.onAmberContainer },
+  vehicleCoverWrap: {
+    width: '100%',
+    height: 156,
+    borderRadius: Radius.md,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: Palette.outlineVariant,
+    backgroundColor: Palette.surfaceMuted,
+  },
+  vehicleCoverImg: { width: '100%', height: '100%' },
   vehicleRow: { flexDirection: 'row', alignItems: 'center', gap: Spacing.md },
   vehicleImg: { width: 78, height: 54, borderRadius: Radius.sm, borderWidth: 1, borderColor: Palette.outlineVariant },
   vehicleTitle: { fontFamily: FontFamily.semiBold, fontSize: 15, color: Palette.onSurface },

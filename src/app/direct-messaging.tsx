@@ -3,7 +3,6 @@ import { format } from 'date-fns';
 import { router, useLocalSearchParams } from 'expo-router';
 import React, { useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
   Alert,
   Image,
   KeyboardAvoidingView,
@@ -18,6 +17,10 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { Avatar } from '@/components/ui/Avatar';
+import { ErrorStateCard } from '@/components/ui/ErrorStateCard';
+import { GoTogetherLoader } from '@/components/ui/GoTogetherLoader';
+import { SeatPositionBadge } from '@/components/ui/SeatPositionBadge';
 import { FontFamily, Palette, Radius, Shadow, Spacing } from '@/constants/theme';
 import { useAuth } from '@/providers/AuthProvider';
 import {
@@ -26,15 +29,10 @@ import {
   sendChatMessage,
   subscribeToMessages,
 } from '@/services/chat';
+import { getRideSeatLookup, RideSeatLookup } from '@/services/rides';
 import { ChatMessage, Conversation } from '@/types/models';
+import { getFriendlyErrorMessage, logError } from '@/utils/errors';
 import { safeBack } from '@/utils/navigation';
-
-function getInitials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return 'GT';
-  if (parts.length === 1) return parts[0][0].toUpperCase();
-  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
-}
 
 export default function DirectMessagingScreen() {
   const { conversationId } = useLocalSearchParams<{ conversationId?: string }>();
@@ -42,9 +40,12 @@ export default function DirectMessagingScreen() {
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView> | null>(null);
 
   const [conversation, setConversation] = useState<Conversation | null>(null);
+  const [seatLookup, setSeatLookup] = useState<RideSeatLookup | null>(null);
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [draft, setDraft] = useState('');
   const [isLoading, setIsLoading] = useState(Boolean(conversationId));
+  const [loadError, setLoadError] = useState<unknown>(null);
+  const [retryTick, setRetryTick] = useState(0);
   const [isSending, setIsSending] = useState(false);
 
   useEffect(() => {
@@ -52,7 +53,14 @@ export default function DirectMessagingScreen() {
     let mounted = true;
     getConversationById(conversationId)
       .then((conv) => {
-        if (mounted) setConversation(conv);
+        if (mounted) {
+          setConversation(conv);
+          setLoadError(null);
+        }
+      })
+      .catch((err) => {
+        logError('DirectMessaging.load', err);
+        if (mounted) setLoadError(err);
       })
       .finally(() => {
         if (mounted) setIsLoading(false);
@@ -62,24 +70,54 @@ export default function DirectMessagingScreen() {
       markConversationRead(conversationId, user.uid).catch(() => {});
     }
 
-    const unsub = subscribeToMessages(conversationId, (list) => {
-      if (mounted) {
-        setMessages(list);
-        if (user) markConversationRead(conversationId, user.uid).catch(() => {});
-        setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 80);
+    const unsub = subscribeToMessages(
+      conversationId,
+      (list) => {
+        if (mounted) {
+          setMessages(list);
+          if (user) markConversationRead(conversationId, user.uid).catch(() => {});
+          setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 80);
+        }
+      },
+      (err) => {
+        logError('DirectMessaging.subscribe', err);
       }
-    });
+    );
 
     return () => {
       mounted = false;
       unsub();
     };
-  }, [conversationId, user]);
+  }, [conversationId, user, retryTick]);
+
+  useEffect(() => {
+    const rid = conversation?.rideId;
+    if (!rid || !user?.uid) return;
+    let mounted = true;
+    getRideSeatLookup(rid, user.uid)
+      .then((lookup) => {
+        if (mounted) setSeatLookup(lookup);
+      })
+      .catch(() => {});
+    return () => {
+      mounted = false;
+    };
+  }, [conversation?.rideId, user?.uid]);
 
   const otherId = conversation?.participantIds.find((id) => id !== user?.uid);
   const peer = otherId ? conversation?.participants?.[otherId] : undefined;
   const peerName = peer?.fullName || 'GoTogether Member';
   const isBike = conversation?.rideSummary?.vehicleType === 'bike';
+  const isHostViewer = Boolean(seatLookup && user?.uid && seatLookup.driverId === user.uid);
+  const badgeSeatLabels = seatLookup
+    ? isHostViewer
+      ? otherId
+        ? seatLookup.seatsByPassenger[otherId]
+        : undefined
+      : user?.uid
+        ? seatLookup.seatsByPassenger[user.uid]
+        : undefined
+    : undefined;
 
   const handleSend = async () => {
     if (!conversationId || !user || !draft.trim() || isSending) return;
@@ -97,7 +135,7 @@ export default function DirectMessagingScreen() {
       setDraft(text);
       Alert.alert(
         'Message not sent',
-        err instanceof Error ? err.message : 'Please try again.'
+        getFriendlyErrorMessage(err, 'Please try again.')
       );
     } finally {
       setIsSending(false);
@@ -107,8 +145,28 @@ export default function DirectMessagingScreen() {
   if (isLoading) {
     return (
       <SafeAreaView style={styles.safeArea}>
-        <View style={styles.center}>
-          <ActivityIndicator size="large" color={Palette.primary} />
+        <GoTogetherLoader
+          label="Opening conversation..."
+          icon="route"
+        />
+      </SafeAreaView>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <SafeAreaView style={styles.safeArea}>
+        <View style={{ padding: Spacing.pageX, flex: 1, justifyContent: 'center' }}>
+          <ErrorStateCard
+            error={loadError}
+            onRetry={() => {
+              setIsLoading(true);
+              setLoadError(null);
+              setRetryTick((t) => t + 1);
+            }}
+            secondaryLabel="Back to Messages"
+            onSecondaryPress={() => safeBack('/(tabs)/chat')}
+          />
         </View>
       </SafeAreaView>
     );
@@ -133,13 +191,7 @@ export default function DirectMessagingScreen() {
                 otherId && router.push({ pathname: '/pooler-profile', params: { uid: otherId } })
               }
               style={styles.peerHeaderBtn}>
-              {peer?.photoURL ? (
-                <Image source={{ uri: peer.photoURL }} style={styles.avatar} />
-              ) : (
-                <View style={[styles.avatar, styles.avatarFallback]}>
-                  <Text style={styles.avatarText}>{getInitials(peerName)}</Text>
-                </View>
-              )}
+              <Avatar uid={otherId} uri={peer?.photoURL} name={peerName} size={38} />
 
               <View style={styles.flex}>
                 <View style={styles.nameRow}>
@@ -201,6 +253,19 @@ export default function DirectMessagingScreen() {
                 </Text>
               </View>
             </View>
+            {badgeSeatLabels?.length && seatLookup ? (
+              <View style={styles.seatBannerRow}>
+                <SeatPositionBadge
+                  seatLabels={badgeSeatLabels}
+                  vehicleType={seatLookup.vehicleType}
+                  totalSeatingCapacity={seatLookup.totalSeatingCapacity}
+                  seatStyle={seatLookup.seatStyle}
+                  drivingSide={seatLookup.drivingSide}
+                  perspective={isHostViewer ? 'driver' : 'passenger'}
+                  prefix={isHostViewer ? undefined : 'Your seat:'}
+                />
+              </View>
+            ) : null}
           </View>
         ) : null}
       </View>
@@ -375,6 +440,12 @@ const styles = StyleSheet.create({
     backgroundColor: Palette.surface,
     borderTopWidth: 1,
     borderTopColor: Palette.outlineVariant,
+    gap: 6,
+  },
+  seatBannerRow: {
+    paddingLeft: 38,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
   },
   routeLeft: { flexDirection: 'row', alignItems: 'center', gap: Spacing.sm },
   routeIcon: { width: 30, height: 30, borderRadius: 15, alignItems: 'center', justifyContent: 'center' },

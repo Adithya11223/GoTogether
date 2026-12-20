@@ -3,7 +3,6 @@ import { format } from 'date-fns';
 import { router, useLocalSearchParams } from 'expo-router';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  ActivityIndicator,
   Alert,
   KeyboardAvoidingView,
   Platform,
@@ -16,6 +15,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { GoTogetherLoader } from '@/components/ui/GoTogetherLoader';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { FontFamily, Palette, Radius, Shadow, Spacing } from '@/constants/theme';
@@ -71,9 +71,10 @@ export default function BookingCheckoutScreen() {
     return (
       <SafeAreaView style={styles.safeArea}>
         <ScreenHeader title="Booking & Checkout" />
-        <View style={styles.center}>
-          <ActivityIndicator size="large" color={Palette.primary} />
-        </View>
+        <GoTogetherLoader
+          label="Preparing checkout..."
+          sublabel="Verifying seat availability & fare"
+        />
       </SafeAreaView>
     );
   }

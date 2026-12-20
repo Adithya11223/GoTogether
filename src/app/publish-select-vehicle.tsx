@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { Avatar } from '@/components/ui/Avatar';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { FontFamily, Palette, Radius, Shadow, Spacing } from '@/constants/theme';
@@ -26,7 +27,7 @@ export default function PublishSelectVehicleScreen() {
   const { selectedVehicle, setSelectedVehicle } = usePublish();
 
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
-  const [activeVehicleIds, setActiveVehicleIds] = useState<Set<string>>(new Set());
+  const [activeRideByVehicle, setActiveRideByVehicle] = useState<Record<string, string>>({});
   const [isLoading, setIsLoading] = useState(true);
 
   const loadData = useCallback(async () => {
@@ -40,20 +41,23 @@ export default function PublishSelectVehicleScreen() {
         getUserVehicles(user.uid),
         getDriverRides(user.uid),
       ]);
-      const busy = new Set(
-        driverRides
-          .filter((r) => r.status === 'active' || r.status === 'in_progress')
-          .map((r) => r.vehicleId)
-      );
+      const busyMap: Record<string, string> = {};
+      for (const r of driverRides) {
+        if (r.status === 'active' || r.status === 'full' || r.status === 'in_progress') {
+          busyMap[r.vehicleId] = r.id;
+        }
+      }
       for (const v of userVehicles) {
-        if (v.activeRideId) busy.add(v.id);
+        if (v.activeRideId && !busyMap[v.id]) {
+          busyMap[v.id] = v.activeRideId;
+        }
       }
       setVehicles(userVehicles);
-      setActiveVehicleIds(busy);
+      setActiveRideByVehicle(busyMap);
 
       // Auto-select first available vehicle if none selected yet
-      if (!selectedVehicle || busy.has(selectedVehicle.id)) {
-        const firstFree = userVehicles.find((v) => !busy.has(v.id)) ?? null;
+      if (!selectedVehicle || busyMap[selectedVehicle.id]) {
+        const firstFree = userVehicles.find((v) => !busyMap[v.id]) ?? null;
         setSelectedVehicle(firstFree);
       }
     } catch (err) {
@@ -68,14 +72,6 @@ export default function PublishSelectVehicleScreen() {
       loadData();
     }, [loadData])
   );
-
-  const initials = (profile?.fullName || user?.displayName || 'GT')
-    .trim()
-    .split(/\s+/)
-    .map((p) => p[0])
-    .slice(0, 2)
-    .join('')
-    .toUpperCase();
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
@@ -98,13 +94,12 @@ export default function PublishSelectVehicleScreen() {
         {user ? (
           <View style={styles.memberStrip}>
             <View style={styles.memberLeft}>
-              {profile?.photoURL ? (
-                <Image source={{ uri: profile.photoURL }} style={styles.avatar} />
-              ) : (
-                <View style={[styles.avatar, styles.avatarFallback]}>
-                  <Text style={styles.avatarText}>{initials}</Text>
-                </View>
-              )}
+              <Avatar
+                uid={user.uid}
+                uri={profile?.photoURL}
+                name={profile?.fullName || user.displayName || 'GT'}
+                size={40}
+              />
               <View style={styles.memberInfo}>
                 <Text style={styles.memberName} numberOfLines={1}>
                   {profile?.fullName || user.displayName || 'GoTogether Member'}
@@ -152,7 +147,8 @@ export default function PublishSelectVehicleScreen() {
           ) : (
             <View style={styles.list}>
               {vehicles.map((vehicle) => {
-                const blocked = activeVehicleIds.has(vehicle.id);
+                const activeRideId = activeRideByVehicle[vehicle.id];
+                const blocked = Boolean(activeRideId);
                 const isBike = vehicle.type === 'bike';
                 const selected = selectedVehicle?.id === vehicle.id && !blocked;
 
@@ -222,6 +218,20 @@ export default function PublishSelectVehicleScreen() {
                             ? `1 pillion seat${vehicle.extraHelmetProvided ? ' • Spare helmet' : ''}`
                             : `${vehicle.maxSeats} passenger seats • ${vehicle.color}`}
                       </Text>
+                      {blocked && activeRideId ? (
+                        <Pressable
+                          onPress={(e) => {
+                            e.stopPropagation();
+                            router.push({
+                              pathname: '/manage-published-ride',
+                              params: { rideId: activeRideId },
+                            });
+                          }}
+                          style={styles.manageShortcutBtn}>
+                          <Text style={styles.manageShortcutText}>Manage Active Ride</Text>
+                          <MaterialIcons name="chevron-right" size={16} color={Palette.primary} />
+                        </Pressable>
+                      ) : null}
                     </View>
                   </Pressable>
                 );
@@ -372,6 +382,22 @@ const styles = StyleSheet.create({
   bikeBadgeText: { color: Palette.onAmberContainer },
   plateText: { fontFamily: FontFamily.monoSemiBold, fontSize: 12, color: Palette.onSurfaceVariant },
   vehicleSub: { fontFamily: FontFamily.regular, fontSize: 12, color: Palette.onSurfaceVariant },
+  manageShortcutBtn: {
+    alignSelf: 'flex-start',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    marginTop: 6,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 4,
+    borderRadius: Radius.full,
+    backgroundColor: Palette.primaryContainer,
+  },
+  manageShortcutText: {
+    fontFamily: FontFamily.semiBold,
+    fontSize: 11,
+    color: Palette.onPrimaryContainer,
+  },
   emptyCard: {
     backgroundColor: Palette.surfaceCard,
     borderRadius: Radius.lg,

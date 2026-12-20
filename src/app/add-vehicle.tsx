@@ -1,8 +1,9 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
-import { router } from 'expo-router';
-import React, { useState } from 'react';
+import { router, useLocalSearchParams } from 'expo-router';
+import { useEffect, useState } from 'react';
 import {
+  ActivityIndicator,
   Alert,
   Image,
   KeyboardAvoidingView,
@@ -22,9 +23,9 @@ import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { FontFamily, Palette, Radius, Shadow, Spacing } from '@/constants/theme';
 import { useAuth } from '@/providers/AuthProvider';
 import { usePublish } from '@/providers/PublishProvider';
-import { uploadImageAsync } from '@/services/storage';
 import { ensurePermission } from '@/services/permissions';
-import { addVehicle } from '@/services/users';
+import { uploadImageAsync } from '@/services/storage';
+import { addVehicle, getVehicleById, updateVehicle } from '@/services/users';
 import { VehicleType } from '@/types/models';
 import { getFriendlyFirebaseError } from '@/utils/error-messages';
 import { formatZodError, vehicleSchema } from '@/utils/validators';
@@ -39,6 +40,8 @@ const CAR_CAPACITIES = [
 const COMFORT_OPTIONS = ['AC Cabin', 'Boot Space', 'No Smoking', 'Pets Allowed'];
 
 export default function AddVehicleScreen() {
+  const { vehicleId } = useLocalSearchParams<{ vehicleId?: string }>();
+  const isEditing = Boolean(vehicleId);
   const { user } = useAuth();
   const { setSelectedVehicle } = usePublish();
 
@@ -54,7 +57,43 @@ export default function AddVehicleScreen() {
   const [comfortTags, setComfortTags] = useState<string[]>(['AC Cabin', 'Boot Space', 'No Smoking']);
   const [extraHelmet, setExtraHelmet] = useState(true);
   const [photoUri, setPhotoUri] = useState<string | null>(null);
+  const [existingPhotoUrl, setExistingPhotoUrl] = useState<string | undefined>(undefined);
+  const [photoBase64, setPhotoBase64] = useState<string | undefined>(undefined);
+  const [photoMimeType, setPhotoMimeType] = useState<string | undefined>(undefined);
+  const [isLoadingVehicle, setIsLoadingVehicle] = useState(Boolean(vehicleId));
+  const [isOnActiveRide, setIsOnActiveRide] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+
+  useEffect(() => {
+    if (!vehicleId) return;
+    let active = true;
+    getVehicleById(vehicleId)
+      .then((v) => {
+        if (!active || !v) return;
+        setVehicleType(v.type);
+        setMake(v.make || '');
+        setModel(v.model || '');
+        setPlateNumber(v.plateNumber || '');
+        setColor(v.color || '');
+        setYear(v.year ? String(v.year) : '');
+        setCapacity(v.totalSeatingCapacity || (v.type === 'bike' ? 2 : v.maxSeats + 1));
+        if (v.seatStyle) setSeatStyle(v.seatStyle);
+        if (v.drivingSide) setDrivingSide(v.drivingSide);
+        if (v.comfortTags) setComfortTags(v.comfortTags);
+        if (typeof v.extraHelmetProvided === 'boolean') setExtraHelmet(v.extraHelmetProvided);
+        if (v.photoURL) {
+          setPhotoUri(v.photoURL);
+          setExistingPhotoUrl(v.photoURL);
+        }
+        setIsOnActiveRide(Boolean(v.activeRideId));
+      })
+      .finally(() => {
+        if (active) setIsLoadingVehicle(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [vehicleId]);
 
   const toggleComfort = (tag: string) => {
     setComfortTags((prev) =>
@@ -73,10 +112,14 @@ export default function AddVehicleScreen() {
       allowsEditing: true,
       aspect: [4, 3],
       quality: 0.75,
+      base64: true,
     });
 
     if (!result.canceled && result.assets[0]?.uri) {
-      setPhotoUri(result.assets[0].uri);
+      const asset = result.assets[0];
+      setPhotoUri(asset.uri);
+      setPhotoBase64(asset.base64 ?? undefined);
+      setPhotoMimeType(asset.mimeType ?? undefined);
     }
   };
 
@@ -124,28 +167,52 @@ export default function AddVehicleScreen() {
 
     setIsSaving(true);
     try {
-      let uploadedPhotoURL: string | undefined;
-      if (photoUri) {
+      let uploadedPhotoURL: string | undefined = existingPhotoUrl;
+      const isNewLocalPhoto = Boolean(photoUri && photoUri !== existingPhotoUrl);
+      if (isNewLocalPhoto && photoUri) {
         try {
           uploadedPhotoURL = await uploadImageAsync({
             uri: photoUri,
             storagePath: `vehicles/${user.uid}/${Date.now()}.jpg`,
+            purpose: 'vehicle',
+            base64: photoBase64,
+            mimeType: photoMimeType,
           });
         } catch (uploadErr) {
-          console.warn('Vehicle photo upload skipped:', uploadErr);
+          setIsSaving(false);
+          Alert.alert(
+            'Vehicle photo upload failed',
+            uploadErr instanceof Error
+              ? uploadErr.message
+              : 'Unable to upload your vehicle photo. Try picking another image.'
+          );
+          return;
         }
       }
 
-      const saved = await addVehicle({
-        ownerId: user.uid,
-        ...validation.data,
-        photoURL: uploadedPhotoURL,
-      });
+      if (isEditing && vehicleId) {
+        const updated = await updateVehicle(vehicleId, {
+          ...validation.data,
+          photoURL: uploadedPhotoURL,
+        });
+        setSelectedVehicle(updated);
+        Alert.alert(
+          'Vehicle updated',
+          `${updated.make} ${updated.model} changes are saved${isOnActiveRide ? ' and synced to your active ride.' : '.'}`,
+          [{ text: 'OK', onPress: () => router.back() }]
+        );
+      } else {
+        const saved = await addVehicle({
+          ownerId: user.uid,
+          ...validation.data,
+          photoURL: uploadedPhotoURL,
+        });
 
-      setSelectedVehicle(saved);
-      Alert.alert('Vehicle added', `${saved.make} ${saved.model} is saved and ready to publish.`, [
-        { text: 'OK', onPress: () => router.back() },
-      ]);
+        setSelectedVehicle(saved);
+        Alert.alert('Vehicle added', `${saved.make} ${saved.model} is saved and ready to publish.`, [
+          { text: 'OK', onPress: () => router.back() },
+        ]);
+      }
     } catch (error) {
       Alert.alert(
         'Could not save vehicle',
@@ -156,14 +223,31 @@ export default function AddVehicleScreen() {
     }
   };
 
+  if (isLoadingVehicle) {
+    return (
+      <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
+        <ScreenHeader title="Edit Vehicle" subtitle="Loading saved details..." />
+        <View style={[styles.flex, { alignItems: 'center', justifyContent: 'center' }]}>
+          <ActivityIndicator size="large" color={Palette.primary} />
+        </View>
+      </SafeAreaView>
+    );
+  }
+
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
       <ScreenHeader
-        title="Add Vehicle"
-        subtitle="Register a car or bike for pooling"
+        title={isEditing ? 'Edit Vehicle' : 'Add Vehicle'}
+        subtitle={
+          isEditing
+            ? isOnActiveRide
+              ? 'On active ride • photo & details sync live'
+              : 'Update photo or vehicle details'
+            : 'Register a car or bike for pooling'
+        }
         rightElement={
           <View style={styles.rcBadge}>
-            <Text style={styles.rcBadgeText}>RC Verified</Text>
+            <Text style={styles.rcBadgeText}>{isEditing ? 'Editing' : 'RC Verified'}</Text>
           </View>
         }
       />
@@ -524,7 +608,7 @@ export default function AddVehicleScreen() {
 
         <View style={styles.footer}>
           <PrimaryButton
-            label="Save Vehicle"
+            label={isEditing ? 'Save Changes' : 'Save Vehicle'}
             onPress={handleSave}
             loading={isSaving}
             leftIcon={<MaterialIcons name="check" size={18} color={Palette.onPrimary} />}

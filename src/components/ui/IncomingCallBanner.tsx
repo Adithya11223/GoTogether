@@ -5,6 +5,7 @@ import React, { useEffect, useState } from 'react';
 import { Modal, Platform, Pressable, StyleSheet, Text, Vibration, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
+import { Avatar } from '@/components/ui/Avatar';
 import { FontFamily, Palette, Radius, Shadow, Spacing } from '@/constants/theme';
 import { useAuth } from '@/providers/AuthProvider';
 import {
@@ -117,9 +118,11 @@ export function IncomingCallBanner() {
       <View style={styles.overlay} pointerEvents="box-none">
         <View style={[styles.wrap, { top: Math.max(insets.top, 16) }]} pointerEvents="box-none">
           <View style={[styles.card, Shadow.nav]}>
-            <View style={styles.iconCircle}>
-              <MaterialIcons name="ring-volume" size={22} color={Palette.onPrimary} />
-            </View>
+            <Avatar
+              uid={activeIncoming.callerId}
+              name={activeIncoming.callerName}
+              size={44}
+            />
             <View style={styles.info}>
               <Text style={styles.title} numberOfLines={1}>
                 {activeIncoming.callerName}

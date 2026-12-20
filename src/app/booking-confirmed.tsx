@@ -3,23 +3,36 @@ import { format } from 'date-fns';
 import { router, useLocalSearchParams } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import {
-  ActivityIndicator,
   Alert,
-  Image,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import Animated, {
+  Easing,
+  ReduceMotion,
+  useAnimatedStyle,
+  useSharedValue,
+  withDelay,
+  withSequence,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { Avatar } from '@/components/ui/Avatar';
+import { GoTogetherLoader } from '@/components/ui/GoTogetherLoader';
+import { IosScrollView } from '@/components/ui/IosScrollView';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { FontFamily, Palette, Radius, Shadow, Spacing } from '@/constants/theme';
 import { useAuth } from '@/providers/AuthProvider';
 import { getOrCreateConversation } from '@/services/chat';
 import { getBookingById, getRideById } from '@/services/rides';
 import { Booking, Ride } from '@/types/models';
+import { hapticSuccess } from '@/utils/haptics';
+
+const EASE_OUT = Easing.bezier(0.23, 1, 0.32, 1);
 
 export default function BookingConfirmedScreen() {
   const { bookingId } = useLocalSearchParams<{ bookingId?: string }>();
@@ -27,6 +40,59 @@ export default function BookingConfirmedScreen() {
   const [booking, setBooking] = useState<Booking | null>(null);
   const [ride, setRide] = useState<Ride | null>(null);
   const [isLoading, setIsLoading] = useState(Boolean(bookingId));
+
+  // Celebratory spring pop + expanding mint halo + staggered OTP card entrance
+  const checkScale = useSharedValue(0.86);
+  const checkOpacity = useSharedValue(0);
+  const haloScale = useSharedValue(0.85);
+  const haloOpacity = useSharedValue(0);
+  const otpTranslateY = useSharedValue(18);
+  const otpOpacity = useSharedValue(0);
+
+  useEffect(() => {
+    if (isLoading || !booking || !ride) return;
+    hapticSuccess();
+    checkOpacity.set(
+      withTiming(1, { duration: 180, easing: EASE_OUT, reduceMotion: ReduceMotion.System })
+    );
+    checkScale.set(
+      withSpring(1, { duration: 420, dampingRatio: 0.62, reduceMotion: ReduceMotion.System })
+    );
+    haloOpacity.set(
+      withSequence(
+        withTiming(0.45, { duration: 160, easing: EASE_OUT, reduceMotion: ReduceMotion.System }),
+        withTiming(0, { duration: 580, easing: EASE_OUT, reduceMotion: ReduceMotion.System })
+      )
+    );
+    haloScale.set(
+      withTiming(1.9, { duration: 750, easing: EASE_OUT, reduceMotion: ReduceMotion.System })
+    );
+    otpOpacity.set(
+      withDelay(
+        140,
+        withTiming(1, { duration: 240, easing: EASE_OUT, reduceMotion: ReduceMotion.System })
+      )
+    );
+    otpTranslateY.set(
+      withDelay(
+        140,
+        withSpring(0, { duration: 360, dampingRatio: 0.85, reduceMotion: ReduceMotion.System })
+      )
+    );
+  }, [isLoading, booking, ride, checkScale, checkOpacity, haloScale, haloOpacity, otpTranslateY, otpOpacity]);
+
+  const checkAnimStyle = useAnimatedStyle(() => ({
+    opacity: checkOpacity.get(),
+    transform: [{ scale: checkScale.get() }],
+  }));
+  const haloAnimStyle = useAnimatedStyle(() => ({
+    opacity: haloOpacity.get(),
+    transform: [{ scale: haloScale.get() }],
+  }));
+  const otpAnimStyle = useAnimatedStyle(() => ({
+    opacity: otpOpacity.get(),
+    transform: [{ translateY: otpTranslateY.get() }],
+  }));
 
   useEffect(() => {
     if (!bookingId) {
@@ -53,9 +119,10 @@ export default function BookingConfirmedScreen() {
   if (isLoading) {
     return (
       <SafeAreaView style={styles.safeArea}>
-        <View style={styles.center}>
-          <ActivityIndicator size="large" color={Palette.primary} />
-        </View>
+        <GoTogetherLoader
+          label="Confirming your booking..."
+          sublabel="Preparing boarding OTP & trip pass"
+        />
       </SafeAreaView>
     );
   }
@@ -74,13 +141,6 @@ export default function BookingConfirmedScreen() {
   const isBike = ride.vehicleType === 'bike';
   const refCode = `#GT-${booking.id.slice(0, 6).toUpperCase()}`;
   const firstName = ride.driverSnapshot.fullName.trim().split(/\s+/)[0] || 'driver';
-  const initials = ride.driverSnapshot.fullName
-    .trim()
-    .split(/\s+/)
-    .map((p) => p[0])
-    .slice(0, 2)
-    .join('')
-    .toUpperCase();
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
@@ -91,13 +151,15 @@ export default function BookingConfirmedScreen() {
         <Text style={styles.refCode}>{refCode}</Text>
       </View>
 
-      <ScrollView
-        contentContainerStyle={styles.scrollContent}
-        showsVerticalScrollIndicator={false}>
+      <IosScrollView
+        contentContainerStyle={styles.scrollContent}>
         {/* Hero */}
         <View style={styles.hero}>
-          <View style={[styles.checkCircle, Shadow.card]}>
-            <MaterialIcons name="check-circle" size={34} color={Palette.onSuccessContainer} />
+          <View style={styles.checkWrap}>
+            <Animated.View style={[styles.checkHalo, haloAnimStyle]} />
+            <Animated.View style={[styles.checkCircle, Shadow.card, checkAnimStyle]}>
+              <MaterialIcons name="check-circle" size={34} color={Palette.onSuccessContainer} />
+            </Animated.View>
           </View>
           <Text style={styles.headline}>
             {booking.status === 'confirmed' ? 'Booking Confirmed' : 'Booking Requested'}
@@ -109,7 +171,7 @@ export default function BookingConfirmedScreen() {
 
         {/* Boarding OTP Card */}
         {booking.boardingOtp ? (
-          <View style={styles.otpCard}>
+          <Animated.View style={[styles.otpCard, otpAnimStyle]}>
             <View style={styles.otpInfo}>
               <Text style={styles.otpLabel}>Boarding OTP</Text>
               <Text style={styles.otpSub}>Give to {firstName} at pickup</Text>
@@ -117,7 +179,7 @@ export default function BookingConfirmedScreen() {
             <View style={[styles.otpBox, Shadow.card]}>
               <Text style={styles.otpDigits}>{booking.boardingOtp}</Text>
             </View>
-          </View>
+          </Animated.View>
         ) : null}
 
         {/* Trip Summary */}
@@ -182,13 +244,12 @@ export default function BookingConfirmedScreen() {
         {/* Driver Contact */}
         <View style={[styles.driverCard, Shadow.card]}>
           <View style={styles.driverLeft}>
-            {ride.driverSnapshot.photoURL ? (
-              <Image source={{ uri: ride.driverSnapshot.photoURL }} style={styles.avatar} />
-            ) : (
-              <View style={[styles.avatar, styles.avatarFallback]}>
-                <Text style={styles.avatarText}>{initials || 'GT'}</Text>
-              </View>
-            )}
+            <Avatar
+              uid={ride.driverId}
+              uri={ride.driverSnapshot.photoURL}
+              name={ride.driverSnapshot.fullName}
+              size={44}
+            />
             <View style={styles.flex}>
               <View style={styles.nameRow}>
                 <Text style={styles.driverName} numberOfLines={1}>
@@ -257,7 +318,7 @@ export default function BookingConfirmedScreen() {
             </Pressable>
           </View>
         </View>
-      </ScrollView>
+      </IosScrollView>
 
       <View style={styles.footer}>
         <PrimaryButton
@@ -300,6 +361,19 @@ const styles = StyleSheet.create({
     gap: Spacing.lg,
   },
   hero: { alignItems: 'center', gap: Spacing.sm },
+  checkWrap: {
+    width: 76,
+    height: 76,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  checkHalo: {
+    position: 'absolute',
+    width: 68,
+    height: 68,
+    borderRadius: 34,
+    backgroundColor: Palette.mintHighlight,
+  },
   checkCircle: {
     width: 64,
     height: 64,

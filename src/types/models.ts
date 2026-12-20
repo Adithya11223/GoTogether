@@ -122,6 +122,7 @@ export interface Ride {
     model: string;
     color: string;
     plateNumber: string;
+    photoURL?: string;
     extraHelmetProvided?: boolean;
   };
   origin: LocationPoint;
@@ -350,6 +351,30 @@ export interface Review {
   comment?: string;
   routeLabel: string;
   createdAt: number;
+}
+
+export interface LiveTripShare {
+  token: string;
+  rideId: string;
+  bookingId?: string;
+  ownerId: string;
+  ownerName: string;
+  ownerRole: 'driver' | 'passenger';
+  driverName: string;
+  originCity: string;
+  destinationCity: string;
+  origin: LocationPoint;
+  destination: LocationPoint;
+  routePolyline?: string;
+  vehicleType: VehicleType;
+  vehicleLabel: string;
+  plateNumber: string;
+  latitude: number;
+  longitude: number;
+  status: 'active' | 'ended' | 'cancelled';
+  createdAt: number;
+  updatedAt: number;
+  expiresAt: number;
 }
 
 export type RideSortOption = 'best_match' | 'earliest' | 'lowest_price' | 'closest_pickup';

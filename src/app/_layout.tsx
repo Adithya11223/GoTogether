@@ -7,19 +7,26 @@ import {
   PlusJakartaSans_700Bold,
   useFonts,
 } from '@expo-google-fonts/plus-jakarta-sans';
-import { Stack } from 'expo-router';
+import { MaterialIcons } from '@expo/vector-icons';
+import { router, Stack } from 'expo-router';
 import * as SplashScreen from 'expo-splash-screen';
 import { StatusBar } from 'expo-status-bar';
 import React, { useEffect } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { IncomingCallBanner } from '@/components/ui/IncomingCallBanner';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
+import { SecondaryButton } from '@/components/ui/SecondaryButton';
 import { FontFamily, Palette, Radius, Spacing } from '@/constants/theme';
 import { AuthProvider } from '@/providers/AuthProvider';
 import { PublishProvider } from '@/providers/PublishProvider';
 import { SearchProvider } from '@/providers/SearchProvider';
+import { ensureVoiceGlobals } from '@/services/voice-bootstrap';
+import { getFriendlyErrorMessage } from '@/utils/errors';
+
+ensureVoiceGlobals();
 
 SplashScreen.preventAutoHideAsync();
 
@@ -27,9 +34,25 @@ export function ErrorBoundary({ error, retry }: { error: Error; retry: () => voi
   return (
     <View style={errorStyles.container}>
       <View style={errorStyles.card}>
+        <View style={errorStyles.iconWrap}>
+          <MaterialIcons name="error-outline" size={30} color={Palette.error} />
+        </View>
         <Text style={errorStyles.title}>Something went wrong</Text>
-        <Text style={errorStyles.message}>{error.message || 'An unexpected error occurred.'}</Text>
-        <PrimaryButton label="Try Again" onPress={retry} />
+        <Text style={errorStyles.message}>
+          {getFriendlyErrorMessage(
+            error,
+            'An unexpected error occurred. Your trips and data are safe.'
+          )}
+        </Text>
+        <PrimaryButton label="Try Again" onPress={retry} style={errorStyles.btn} />
+        <SecondaryButton
+          label="Go to Explore"
+          onPress={() => {
+            retry();
+            router.replace('/(tabs)');
+          }}
+          style={errorStyles.btn}
+        />
       </View>
     </View>
   );
@@ -45,12 +68,24 @@ const errorStyles = StyleSheet.create({
   },
   card: {
     width: '100%',
+    alignItems: 'center',
     backgroundColor: Palette.surfaceCard,
     borderRadius: Radius.xl,
     borderWidth: 1,
     borderColor: Palette.outlineVariant,
     padding: Spacing.xl,
     gap: Spacing.md,
+  },
+  iconWrap: {
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+    backgroundColor: Palette.errorContainer,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  btn: {
+    alignSelf: 'stretch',
   },
   title: {
     fontFamily: FontFamily.bold,
@@ -86,7 +121,8 @@ export default function RootLayout() {
   }
 
   return (
-    <SafeAreaProvider>
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <SafeAreaProvider>
       <AuthProvider>
         <SearchProvider>
           <PublishProvider>
@@ -130,11 +166,13 @@ export default function RootLayout() {
               <Stack.Screen name="notifications" />
               <Stack.Screen name="pooler-profile" />
               <Stack.Screen name="ride-cancellation" />
+              <Stack.Screen name="track/[token]" />
             </Stack>
             <IncomingCallBanner />
           </PublishProvider>
         </SearchProvider>
       </AuthProvider>
     </SafeAreaProvider>
+    </GestureHandlerRootView>
   );
 }

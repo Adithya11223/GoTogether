@@ -7,8 +7,17 @@ import {
   Text,
   ViewStyle,
 } from 'react-native';
+import Animated, {
+  Easing,
+  ReduceMotion,
+  useAnimatedStyle,
+  useSharedValue,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
 
 import { FontFamily, Palette, Radius, Shadow } from '@/constants/theme';
+import { hapticLight } from '@/utils/haptics';
 
 interface PrimaryButtonProps {
   label: string;
@@ -21,6 +30,8 @@ interface PrimaryButtonProps {
   accessibilityLabel?: string;
 }
 
+const EASE_OUT = Easing.bezier(0.23, 1, 0.32, 1);
+
 export function PrimaryButton({
   label,
   onPress,
@@ -32,30 +43,59 @@ export function PrimaryButton({
   accessibilityLabel,
 }: PrimaryButtonProps) {
   const isDisabled = disabled || loading;
+  const scale = useSharedValue(1);
+  const opacity = useSharedValue(1);
+
+  const animatedStyle = useAnimatedStyle(() => ({
+    transform: [{ scale: scale.get() }],
+    opacity: opacity.get(),
+  }));
 
   return (
-    <Pressable
-      onPress={onPress}
-      disabled={isDisabled}
-      accessibilityRole="button"
-      accessibilityLabel={accessibilityLabel ?? label}
-      style={({ pressed }) => [
-        styles.button,
-        Shadow.cta,
-        isDisabled && styles.disabled,
-        pressed && !isDisabled && styles.pressed,
-        style,
-      ]}>
-      {loading ? (
-        <ActivityIndicator color={Palette.onPrimary} size="small" />
-      ) : (
-        <>
-          {leftIcon}
-          <Text style={styles.label}>{label}</Text>
-          {rightIcon}
-        </>
-      )}
-    </Pressable>
+    <Animated.View style={[style, animatedStyle]}>
+      <Pressable
+        onPress={onPress}
+        disabled={isDisabled}
+        onPressIn={() => {
+          if (isDisabled) return;
+          hapticLight();
+          scale.set(
+            withTiming(0.965, {
+              duration: 110,
+              easing: EASE_OUT,
+              reduceMotion: ReduceMotion.System,
+            })
+          );
+          opacity.set(withTiming(0.92, { duration: 110, easing: EASE_OUT }));
+        }}
+        onPressOut={() => {
+          scale.set(
+            withSpring(1, {
+              duration: 240,
+              dampingRatio: 0.78,
+              reduceMotion: ReduceMotion.System,
+            })
+          );
+          opacity.set(withTiming(1, { duration: 160, easing: EASE_OUT }));
+        }}
+        accessibilityRole="button"
+        accessibilityLabel={accessibilityLabel ?? label}
+        style={[
+          styles.button,
+          Shadow.cta,
+          isDisabled && styles.disabled,
+        ]}>
+        {loading ? (
+          <ActivityIndicator color={Palette.onPrimary} size="small" />
+        ) : (
+          <>
+            {leftIcon}
+            <Text style={styles.label}>{label}</Text>
+            {rightIcon}
+          </>
+        )}
+      </Pressable>
+    </Animated.View>
   );
 }
 
@@ -76,10 +116,6 @@ const styles = StyleSheet.create({
     fontSize: 15,
     lineHeight: 20,
     color: Palette.onPrimary,
-  },
-  pressed: {
-    opacity: 0.92,
-    transform: [{ scale: 0.98 }],
   },
   disabled: {
     opacity: 0.55,

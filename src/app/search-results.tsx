@@ -3,7 +3,6 @@ import { addDays, endOfDay, format, startOfDay, subDays } from 'date-fns';
 import { router } from 'expo-router';
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  ActivityIndicator,
   Pressable,
   RefreshControl,
   ScrollView,
@@ -13,12 +12,21 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { Avatar } from '@/components/ui/Avatar';
+import { ErrorStateCard } from '@/components/ui/ErrorStateCard';
+import { GoTogetherLoader, SkeletonCardList } from '@/components/ui/GoTogetherLoader';
+import { IosScrollView } from '@/components/ui/IosScrollView';
+import { PeekPreviewModal } from '@/components/ui/PeekPreviewModal';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { RideCard } from '@/components/ui/RideCard';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { FontFamily, Palette, Radius, Shadow, Spacing } from '@/constants/theme';
 import { useSearch } from '@/providers/SearchProvider';
 import { searchRankedRides } from '@/services/rides';
+import { getUserProfile } from '@/services/users';
+import type { Ride } from '@/types/models';
+import { logError } from '@/utils/errors';
+import { hapticMedium } from '@/utils/haptics';
 import type { RankedRide } from '@/utils/ride-matching';
 import { safeBack } from '@/utils/navigation';
 
@@ -48,6 +56,11 @@ export default function SearchResultsScreen() {
   } = useSearch();
 
   const [rankedRides, setRankedRides] = useState<RankedRide[]>([]);
+  const [driverRatings, setDriverRatings] = useState<
+    Record<string, { rating: number | null; ratingCount: number }>
+  >({});
+  const [searchError, setSearchError] = useState<unknown>(null);
+  const [peekRide, setPeekRide] = useState<Ride | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [activeChips, setActiveChips] = useState<Set<ChipKey>>(() => {
@@ -98,8 +111,29 @@ export default function SearchResultsScreen() {
         sortBy,
       });
       setRankedRides(results);
+      setSearchError(null);
+      // Fetch live average ratings from users/{driverId} so RideCards never show stale ratings
+      const uniqueDriverIds = Array.from(new Set(results.map((r) => r.ride.driverId).filter(Boolean)));
+      if (uniqueDriverIds.length > 0) {
+        Promise.all(
+          uniqueDriverIds.map(async (uid) => {
+            const profile = await getUserProfile(uid).catch(() => null);
+            return [
+              uid,
+              { rating: profile?.rating ?? null, ratingCount: profile?.ratingCount ?? 0 },
+            ] as const;
+          })
+        ).then((entries) => {
+          const map: Record<string, { rating: number | null; ratingCount: number }> = {};
+          for (const [uid, info] of entries) {
+            map[uid] = info;
+          }
+          setDriverRatings(map);
+        });
+      }
     } catch (error) {
-      console.warn('Search rides failed:', error);
+      logError('SearchResults.runSearch', error);
+      setSearchError(error);
       setRankedRides([]);
     }
   }, [
@@ -194,7 +228,7 @@ export default function SearchResultsScreen() {
         </ScrollView>
       </View>
 
-      <ScrollView
+      <IosScrollView
         contentContainerStyle={styles.feed}
         refreshControl={
           <RefreshControl
@@ -202,14 +236,25 @@ export default function SearchResultsScreen() {
             onRefresh={handleRefresh}
             tintColor={Palette.primary}
           />
-        }
-        showsVerticalScrollIndicator={false}>
+        }>
         {isLoading ? (
-          <View style={[styles.stateCard, Shadow.card]}>
-            <ActivityIndicator size="large" color={Palette.primary} />
-            <Text style={styles.stateTitle}>Searching live rides...</Text>
-            <Text style={styles.stateDesc}>Checking Firestore for matching car &amp; bike pools.</Text>
+          <View style={{ gap: Spacing.md }}>
+            <GoTogetherLoader
+              variant="inline"
+              icon={vehicleMode === 'bike' ? 'bike' : 'car'}
+              label="Finding matching rides..."
+            />
+            <SkeletonCardList count={3} />
           </View>
+        ) : searchError ? (
+          <ErrorStateCard
+            error={searchError}
+            onRetry={() => {
+              setIsLoading(true);
+              setSearchError(null);
+              loadRides().finally(() => setIsLoading(false));
+            }}
+          />
         ) : rankedRides.length === 0 ? (
           <View style={[styles.stateCard, Shadow.card]}>
             <View style={styles.emptyIcon}>
@@ -234,6 +279,12 @@ export default function SearchResultsScreen() {
               match={match}
               matchScore={matchScore}
               showMatchBadge={hasCoordinates}
+              liveDriverRating={driverRatings[ride.driverId]?.rating}
+              liveDriverRatingCount={driverRatings[ride.driverId]?.ratingCount}
+              onLongPress={() => {
+                hapticMedium();
+                setPeekRide(ride);
+              }}
               onPress={() =>
                 router.push({
                   pathname: '/ride-details',
@@ -243,7 +294,66 @@ export default function SearchResultsScreen() {
             />
           ))
         )}
-      </ScrollView>
+      </IosScrollView>
+
+      <PeekPreviewModal
+        visible={Boolean(peekRide)}
+        onClose={() => setPeekRide(null)}
+        actions={
+          peekRide
+            ? [
+                {
+                  label: 'View & Book Seats',
+                  icon: 'event-seat',
+                  onPress: () =>
+                    router.push({
+                      pathname: '/ride-details',
+                      params: { rideId: peekRide.id },
+                    }),
+                },
+                {
+                  label: 'View Host Profile',
+                  icon: 'person-outline',
+                  onPress: () =>
+                    router.push({
+                      pathname: '/pooler-profile',
+                      params: { uid: peekRide.driverId },
+                    }),
+                },
+              ]
+            : []
+        }>
+        {peekRide ? (
+          <View style={{ gap: Spacing.sm }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.sm }}>
+              <Avatar
+                uid={peekRide.driverId}
+                uri={peekRide.driverSnapshot.photoURL}
+                name={peekRide.driverSnapshot.fullName}
+                size={42}
+              />
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={styles.stateTitle} numberOfLines={1}>
+                  {peekRide.driverSnapshot.fullName}
+                </Text>
+                <Text style={styles.stateDesc} numberOfLines={1}>
+                  {peekRide.vehicleSnapshot.make} {peekRide.vehicleSnapshot.model} •{' '}
+                  {peekRide.availableSeats} {peekRide.availableSeats === 1 ? 'seat' : 'seats'} open
+                </Text>
+              </View>
+              <Text style={{ fontFamily: FontFamily.bold, fontSize: 18, color: Palette.primary }}>
+                ₹{peekRide.pricePerSeat.toLocaleString('en-IN')}
+              </Text>
+            </View>
+            <Text style={{ fontFamily: FontFamily.bold, fontSize: 15, color: Palette.onSurface }}>
+              {peekRide.origin.city} → {peekRide.destination.city}
+            </Text>
+            <Text style={styles.stateDesc}>
+              {peekRide.origin.name} → {peekRide.destination.name}
+            </Text>
+          </View>
+        ) : null}
+      </PeekPreviewModal>
     </SafeAreaView>
   );
 }

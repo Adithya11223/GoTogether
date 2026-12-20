@@ -3,21 +3,34 @@ import { format } from 'date-fns';
 import { router, useLocalSearchParams } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import {
-  ActivityIndicator,
   Alert,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
+import Animated, {
+  Easing,
+  ReduceMotion,
+  useAnimatedStyle,
+  useSharedValue,
+  withSequence,
+  withSpring,
+  withTiming,
+} from 'react-native-reanimated';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { GoTogetherLoader } from '@/components/ui/GoTogetherLoader';
+import { IosScrollView } from '@/components/ui/IosScrollView';
+import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { SecondaryButton } from '@/components/ui/SecondaryButton';
 import { FontFamily, Palette, Radius, Shadow, Spacing } from '@/constants/theme';
 import { cancelBooking, getBookingById, getRideById } from '@/services/rides';
 import { Booking, Ride } from '@/types/models';
+import { hapticLight, hapticWarning } from '@/utils/haptics';
+
+const EASE_OUT = Easing.bezier(0.23, 1, 0.32, 1);
 
 const CANCEL_REASONS = [
   'My travel plans changed',
@@ -33,6 +46,38 @@ export default function RideCancellationScreen() {
   const [reason, setReason] = useState(CANCEL_REASONS[0]);
   const [isLoading, setIsLoading] = useState(Boolean(bookingId));
   const [isCancelling, setIsCancelling] = useState(false);
+  const [isCancelledDone, setIsCancelledDone] = useState(false);
+
+  const iconShakeX = useSharedValue(0);
+  const iconScale = useSharedValue(0.88);
+  const doneOpacity = useSharedValue(0);
+
+  useEffect(() => {
+    if (!isCancelledDone) return;
+    hapticWarning();
+    doneOpacity.set(
+      withTiming(1, { duration: 220, easing: EASE_OUT, reduceMotion: ReduceMotion.System })
+    );
+    iconScale.set(
+      withSpring(1, { duration: 360, dampingRatio: 0.7, reduceMotion: ReduceMotion.System })
+    );
+    iconShakeX.set(
+      withSequence(
+        withTiming(-8, { duration: 60 }),
+        withTiming(8, { duration: 70 }),
+        withTiming(-5, { duration: 65 }),
+        withTiming(5, { duration: 65 }),
+        withTiming(0, { duration: 60 })
+      )
+    );
+  }, [isCancelledDone, iconShakeX, iconScale, doneOpacity]);
+
+  const cancelIconAnim = useAnimatedStyle(() => ({
+    transform: [{ translateX: iconShakeX.get() }, { scale: iconScale.get() }],
+  }));
+  const doneCardAnim = useAnimatedStyle(() => ({
+    opacity: doneOpacity.get(),
+  }));
 
   useEffect(() => {
     if (!bookingId) return;
@@ -59,11 +104,7 @@ export default function RideCancellationScreen() {
     setIsCancelling(true);
     try {
       await cancelBooking(booking.id, reason, 'passenger');
-      Alert.alert(
-        'Ride Cancelled',
-        'Your seat has been released with ₹0.00 charged.',
-        [{ text: 'Back to My Trips', onPress: () => router.replace('/(tabs)/trips') }]
-      );
+      setIsCancelledDone(true);
     } catch (err) {
       Alert.alert('Could not cancel', err instanceof Error ? err.message : 'Please try again.');
     } finally {
@@ -71,13 +112,41 @@ export default function RideCancellationScreen() {
     }
   };
 
+  if (isCancelledDone && ride && booking) {
+    return (
+      <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
+        <View style={styles.doneRoot}>
+          <Animated.View style={[styles.doneCard, Shadow.card, doneCardAnim]}>
+            <Animated.View style={[styles.cancelHeroIcon, cancelIconAnim]}>
+              <MaterialIcons name="close" size={34} color={Palette.error} />
+            </Animated.View>
+            <Text style={styles.doneTitle}>Ride Cancelled</Text>
+            <Text style={styles.doneSub}>
+              {ride.origin.city} → {ride.destination.city}
+            </Text>
+            <View style={styles.doneSummaryBox}>
+              <Text style={styles.doneSummaryText}>Seat released • ₹0.00 charged</Text>
+              <Text style={styles.sub}>Reason: {reason}</Text>
+            </View>
+            <PrimaryButton
+              label="Back to My Trips"
+              onPress={() => router.replace('/(tabs)/trips')}
+              style={{ alignSelf: 'stretch' }}
+            />
+          </Animated.View>
+        </View>
+      </SafeAreaView>
+    );
+  }
+
   if (isLoading) {
     return (
       <SafeAreaView style={styles.safeArea}>
         <ScreenHeader title="Cancel Ride" />
-        <View style={styles.center}>
-          <ActivityIndicator size="large" color={Palette.primary} />
-        </View>
+        <GoTogetherLoader
+          label="Loading booking..."
+          sublabel="Checking zero-loss cancellation details"
+        />
       </SafeAreaView>
     );
   }
@@ -106,7 +175,7 @@ export default function RideCancellationScreen() {
         }
       />
 
-      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+      <IosScrollView contentContainerStyle={styles.scrollContent}>
         {/* Summary Card */}
         <View style={[styles.card, Shadow.card]}>
           <View style={styles.rowBetween}>
@@ -143,7 +212,10 @@ export default function RideCancellationScreen() {
             return (
               <Pressable
                 key={opt}
-                onPress={() => setReason(opt)}
+                onPress={() => {
+                  hapticLight();
+                  setReason(opt);
+                }}
                 style={[styles.reasonRow, selected && styles.reasonRowActive]}>
                 <Text style={[styles.reasonText, selected && styles.reasonTextActive]}>{opt}</Text>
                 <View style={[styles.radio, selected && styles.radioActive]}>
@@ -181,7 +253,7 @@ export default function RideCancellationScreen() {
             </Text>
           </View>
         </View>
-      </ScrollView>
+      </IosScrollView>
 
       <View style={styles.footer}>
         <SecondaryButton
@@ -207,6 +279,53 @@ const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: Palette.surface },
   flex: { flex: 1 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
+  doneRoot: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: Spacing.pageX,
+  },
+  doneCard: {
+    width: '100%',
+    alignItems: 'center',
+    backgroundColor: Palette.surfaceCard,
+    borderRadius: Radius.xl,
+    borderWidth: 1,
+    borderColor: Palette.outlineVariant,
+    padding: Spacing.xl,
+    gap: Spacing.md,
+  },
+  cancelHeroIcon: {
+    width: 68,
+    height: 68,
+    borderRadius: 34,
+    backgroundColor: Palette.errorContainer,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  doneTitle: {
+    fontFamily: FontFamily.bold,
+    fontSize: 22,
+    color: Palette.onSurface,
+  },
+  doneSub: {
+    fontFamily: FontFamily.semiBold,
+    fontSize: 14,
+    color: Palette.onSurfaceVariant,
+  },
+  doneSummaryBox: {
+    width: '100%',
+    alignItems: 'center',
+    gap: 4,
+    padding: Spacing.md,
+    borderRadius: Radius.md,
+    backgroundColor: Palette.surfaceMuted,
+  },
+  doneSummaryText: {
+    fontFamily: FontFamily.semiBold,
+    fontSize: 13,
+    color: Palette.onSurface,
+  },
   refPill: {
     paddingHorizontal: Spacing.sm,
     paddingVertical: 4,

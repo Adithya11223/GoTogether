@@ -5,6 +5,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Platform, Pressable, StyleSheet, Text, Vibration, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { Avatar } from '@/components/ui/Avatar';
 import { FontFamily, Palette, Radius, Shadow, Spacing } from '@/constants/theme';
 import { useAuth } from '@/providers/AuthProvider';
 import {
@@ -16,6 +17,7 @@ import {
   subscribeToCallSession,
 } from '@/services/calls';
 import { ensurePermission } from '@/services/permissions';
+import { getUserProfile } from '@/services/users';
 import { createVoiceEngine, type VoiceEngineController, type VoiceEngineState } from '@/services/voice-engine';
 import type { CallSession, VehicleType } from '@/types/models';
 import { safeBack } from '@/utils/navigation';
@@ -60,15 +62,30 @@ export default function VoiceCallScreen() {
   const [audioStatus, setAudioStatus] = useState<VoiceEngineState>('idle');
   const [audioDetail, setAudioDetail] = useState<string>('');
   const [isMuted, setIsMuted] = useState(false);
-  const [isSpeaker, setIsSpeaker] = useState(false);
+  const [isSpeaker, setIsSpeaker] = useState(Platform.OS === 'android');
   const [seconds, setSeconds] = useState(0);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [micReady, setMicReady] = useState<boolean | null>(null);
+  const [peerPrivateId, setPeerPrivateId] = useState<string | null>(null);
   const startedRef = useRef(false);
   const voiceEngineRef = useRef<VoiceEngineController | null>(null);
 
   const isCallee = role === 'callee';
   const mode: VehicleType = vehicleType === 'bike' ? 'bike' : 'car';
+
+  // Fetch the peer's real GoTogether Private ID (GT-XXXXXX) so both sides always match
+  useEffect(() => {
+    if (!peerId) return;
+    let active = true;
+    getUserProfile(peerId)
+      .then((p) => {
+        if (active && p?.privateId) setPeerPrivateId(p.privateId);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [peerId]);
 
   // Caller: create live ringing call session in Firestore
   useEffect(() => {
@@ -116,14 +133,25 @@ export default function VoiceCallScreen() {
     voiceEngineRef.current = engine;
 
     const startAudio = async () => {
-      if (Platform.OS === 'web') {
+      if (Platform.OS === 'web' || Platform.OS === 'android') {
         const ok = await ensurePermission('microphone', { silent: true });
         if (!active) return;
         setMicReady(ok);
-        if (!ok) {
+        if (Platform.OS === 'web' && !ok) {
           setAudioStatus('error');
           setAudioDetail('Microphone permission blocked in browser. Allow Mic and call again.');
           return;
+        }
+        if (Platform.OS === 'android' && !ok) {
+          // Only error if running inside native APK (Expo Go returns false because WebRTC isn't bundled)
+          const nativeInfo = await import('expo-constants').then(
+            (m) => m.default.executionEnvironment !== m.ExecutionEnvironment.StoreClient
+          );
+          if (nativeInfo) {
+            setAudioStatus('error');
+            setAudioDetail('Microphone permission required for voice calls. Enable it in Settings.');
+            return;
+          }
         }
       }
 
@@ -242,13 +270,7 @@ export default function VoiceCallScreen() {
   };
 
   const displayPeer = peerName || (isCallee ? session?.callerName : session?.calleeName) || 'GoTogether Member';
-  const initials = displayPeer
-    .trim()
-    .split(/\s+/)
-    .map((p) => p[0])
-    .slice(0, 2)
-    .join('')
-    .toUpperCase();
+  const resolvedPeerId = peerId || (isCallee ? session?.callerId : session?.calleeId) || undefined;
 
   const mm = String(Math.floor(seconds / 60)).padStart(2, '0');
   const ss = String(seconds % 60).padStart(2, '0');
@@ -299,9 +321,11 @@ export default function VoiceCallScreen() {
       {/* Caller Hero */}
       <View style={styles.centerHero}>
         <View style={styles.halo}>
-          <View style={[styles.avatar, Shadow.card]}>
-            <Text style={styles.avatarText}>{initials || 'GT'}</Text>
-          </View>
+          <Avatar
+            uid={resolvedPeerId}
+            name={displayPeer}
+            size={112}
+          />
         </View>
 
         <Text style={styles.name}>{displayPeer}</Text>
@@ -309,7 +333,10 @@ export default function VoiceCallScreen() {
         <View style={styles.idPill}>
           <MaterialIcons name="badge" size={14} color={Palette.primary} />
           <Text style={styles.idText}>
-            ID: {(isCallee ? session?.callerPrivateId : session?.calleePrivateId) || formatCallId(peerId)}
+            ID:{' '}
+            {peerPrivateId ||
+              (isCallee ? session?.callerPrivateId : session?.calleePrivateId) ||
+              formatCallId(peerId)}
           </Text>
         </View>
 

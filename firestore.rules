@@ -261,6 +261,24 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // ------------------------------------------------------------------
+    // Live Trip Sharing (unguessable token link; NO public listing!)
+    // Family can open /track/{token} without signing in.
+    // ------------------------------------------------------------------
+    match /liveTrips/{token} {
+      allow get: if true;
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isSignedIn() &&
+        request.resource.data.ownerId == request.auth.uid &&
+        request.resource.data.status == 'active' &&
+        token.size() >= 16;
+      allow update: if isSignedIn() &&
+        resource.data.ownerId == request.auth.uid &&
+        request.resource.data.ownerId == resource.data.ownerId &&
+        request.resource.data.status in ['active', 'ended', 'cancelled'];
+      allow delete: if false;
+    }
+
     // Default deny everything else
     match /{document=**} {
       allow read, write: if false;

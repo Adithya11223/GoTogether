@@ -5,12 +5,10 @@ import React, { useCallback, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
-  Image,
   KeyboardAvoidingView,
   Modal,
   Platform,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -18,6 +16,8 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { Avatar } from '@/components/ui/Avatar';
+import { IosScrollView } from '@/components/ui/IosScrollView';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { SecondaryButton } from '@/components/ui/SecondaryButton';
 import { FontFamily, Palette, Radius, Shadow, Spacing } from '@/constants/theme';
@@ -26,16 +26,10 @@ import { signOut } from '@/services/auth';
 import { getUserReviews } from '@/services/reviews';
 import { uploadImageAsync } from '@/services/storage';
 import { ensurePermission } from '@/services/permissions';
-import { getUserVehicles, updateUserProfile } from '@/services/users';
+import { getUserVehicles, syncUserPhotoAcrossApp, updateUserProfile } from '@/services/users';
 import type { Review } from '@/types/models';
+import { setCachedUserPhoto } from '@/utils/user-photo-cache';
 import { formatZodError, userProfileUpdateSchema } from '@/utils/validators';
-
-function getInitials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return 'GT';
-  if (parts.length === 1) return parts[0][0].toUpperCase();
-  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
-}
 
 const RIDE_PREF_OPTIONS = [
   'Light Chat',
@@ -151,17 +145,25 @@ export default function ProfileTabScreen() {
       allowsEditing: true,
       aspect: [1, 1],
       quality: 0.75,
+      base64: true,
     });
     if (res.canceled || !res.assets[0]?.uri) return;
+    const asset = res.assets[0];
 
     setIsUploadingAvatar(true);
     try {
       const photoURL = await uploadImageAsync({
-        uri: res.assets[0].uri,
+        uri: asset.uri,
         storagePath: `avatars/${user.uid}/${Date.now()}.jpg`,
+        purpose: 'avatar',
+        base64: asset.base64 ?? undefined,
+        mimeType: asset.mimeType ?? undefined,
       });
       await updateUserProfile(user.uid, { photoURL });
+      setCachedUserPhoto(user.uid, photoURL);
+      syncUserPhotoAcrossApp(user.uid, photoURL).catch(() => {});
       await refreshProfile();
+      Alert.alert('Profile photo updated', 'Your new photo is now live across GoTogether.');
     } catch (err) {
       Alert.alert('Upload failed', err instanceof Error ? err.message : 'Unable to upload photo.');
     } finally {
@@ -213,23 +215,19 @@ export default function ProfileTabScreen() {
         ) : null}
       </View>
 
-      <ScrollView
-        contentContainerStyle={styles.scrollContent}
-        showsVerticalScrollIndicator={false}>
+      <IosScrollView
+        contentContainerStyle={styles.scrollContent}>
         <View style={[styles.profileCard, Shadow.card]}>
           <Pressable
             disabled={!user || isUploadingAvatar}
             onPress={handleChangeAvatar}
             style={styles.avatarWrap}>
-            {profile?.photoURL ? (
-              <Image source={{ uri: profile.photoURL }} style={styles.avatar} />
-            ) : (
-              <View style={[styles.avatar, styles.avatarFallback]}>
-                <Text style={styles.avatarText}>
-                  {getInitials(profile?.fullName || user?.displayName || '')}
-                </Text>
-              </View>
-            )}
+            <Avatar
+              uid={user?.uid}
+              uri={profile?.photoURL}
+              name={profile?.fullName || user?.displayName || 'GT'}
+              size={84}
+            />
             {user ? (
               <View style={styles.editBadge}>
                 {isUploadingAvatar ? (
@@ -459,7 +457,7 @@ export default function ProfileTabScreen() {
             </View>
           </Pressable>
         )}
-      </ScrollView>
+      </IosScrollView>
 
       {/* Edit Profile Modal (syncs public profile + owner-only private/account) */}
       <Modal

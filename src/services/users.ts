@@ -271,6 +271,12 @@ export async function ensureUserProfile(
   return merged as UserProfile;
 }
 
+export async function getVehicleById(vehicleId: string): Promise<Vehicle | null> {
+  if (!db || !vehicleId) return null;
+  const snap = await getDoc(doc(db, VEHICLES_COLLECTION, vehicleId));
+  return snap.exists() ? (snap.data() as Vehicle) : null;
+}
+
 export async function getUserVehicles(ownerId: string): Promise<Vehicle[]> {
   if (!db) return [];
   const snapshot = await getDocs(
@@ -291,6 +297,42 @@ export async function addVehicle(input: Omit<Vehicle, 'id' | 'createdAt'>): Prom
   return vehicle;
 }
 
+export async function updateVehicle(
+  vehicleId: string,
+  patch: Partial<Omit<Vehicle, 'id' | 'ownerId' | 'createdAt'>>
+): Promise<Vehicle> {
+  const firestore = requireDb();
+  const vehicleRef = doc(firestore, VEHICLES_COLLECTION, vehicleId);
+  const existingSnap = await getDoc(vehicleRef);
+  if (!existingSnap.exists()) {
+    throw new Error('Vehicle not found.');
+  }
+  const existing = existingSnap.data() as Vehicle;
+  const cleanPatch = stripUndefined(patch);
+  await updateDoc(vehicleRef, cleanPatch);
+  const updated: Vehicle = { ...existing, ...cleanPatch };
+
+  // Keep active ride cover photo & vehicle details in sync immediately
+  if (existing.activeRideId) {
+    updateDoc(
+      doc(firestore, 'rides', existing.activeRideId),
+      stripUndefined({
+        vehicleSnapshot: {
+          make: updated.make,
+          model: updated.model,
+          color: updated.color,
+          plateNumber: updated.plateNumber,
+          photoURL: updated.photoURL,
+          extraHelmetProvided: updated.extraHelmetProvided,
+        },
+        updatedAt: Date.now(),
+      })
+    ).catch(() => {});
+  }
+
+  return updated;
+}
+
 export async function deleteVehicle(vehicleId: string): Promise<void> {
   const firestore = requireDb();
   const vehicleRef = doc(firestore, VEHICLES_COLLECTION, vehicleId);
@@ -304,4 +346,90 @@ export async function deleteVehicle(vehicleId: string): Promise<void> {
     }
   }
   await deleteDoc(vehicleRef);
+}
+
+/**
+ * Best-effort background sync so a newly uploaded profile photo propagates to
+ * existing rides (including signed-out Explore views), bookings, co-traveller
+ * rosters, and chat conversations belonging to this user.
+ */
+export async function syncUserPhotoAcrossApp(uid: string, photoURL: string): Promise<void> {
+  if (!db || !uid || !photoURL) return;
+  const now = Date.now();
+  const tasks: Promise<unknown>[] = [];
+
+  // 1) Rides where user is the driver
+  try {
+    const ridesSnap = await getDocs(query(collection(db, 'rides'), where('driverId', '==', uid)));
+    for (const d of ridesSnap.docs) {
+      tasks.push(
+        updateDoc(d.ref, {
+          'driverSnapshot.photoURL': photoURL,
+          updatedAt: now,
+        }).catch(() => {})
+      );
+    }
+  } catch {
+    // Non-fatal
+  }
+
+  // 2) Bookings where user is the driver (sync rideSnapshot.driverPhotoURL)
+  try {
+    const driverBookings = await getDocs(
+      query(collection(db, 'bookings'), where('driverId', '==', uid))
+    );
+    for (const d of driverBookings.docs) {
+      tasks.push(
+        updateDoc(d.ref, {
+          'rideSnapshot.driverPhotoURL': photoURL,
+          updatedAt: now,
+        }).catch(() => {})
+      );
+    }
+  } catch {
+    // Non-fatal
+  }
+
+  // 3) Bookings where user is the passenger + matching public coTravellers entries
+  try {
+    const passengerBookings = await getDocs(
+      query(collection(db, 'bookings'), where('passengerId', '==', uid))
+    );
+    for (const d of passengerBookings.docs) {
+      const booking = d.data() as { rideId?: string };
+      tasks.push(
+        updateDoc(d.ref, {
+          'passengerSnapshot.photoURL': photoURL,
+          updatedAt: now,
+        }).catch(() => {})
+      );
+      if (booking.rideId) {
+        tasks.push(
+          updateDoc(doc(db, 'rides', booking.rideId, 'coTravellers', d.id), {
+            photoURL,
+          }).catch(() => {})
+        );
+      }
+    }
+  } catch {
+    // Non-fatal
+  }
+
+  // 4) Chat conversations where user is a participant
+  try {
+    const convSnap = await getDocs(
+      query(collection(db, 'conversations'), where('participantIds', 'array-contains', uid))
+    );
+    for (const d of convSnap.docs) {
+      tasks.push(
+        updateDoc(d.ref, {
+          [`participants.${uid}.photoURL`]: photoURL,
+        }).catch(() => {})
+      );
+    }
+  } catch {
+    // Non-fatal
+  }
+
+  await Promise.all(tasks);
 }

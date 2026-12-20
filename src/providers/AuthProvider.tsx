@@ -5,6 +5,7 @@ import { isFirebaseConfigured } from '@/config/firebase';
 import { subscribeToAuthChanges } from '@/services/auth';
 import { ensureUserProfile, getUserProfile } from '@/services/users';
 import { UserProfile } from '@/types/models';
+import { clearUserPhotoCache, setCachedUserPhoto } from '@/utils/user-photo-cache';
 
 interface AuthContextValue {
   user: User | null;
@@ -38,6 +39,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     try {
       const nextProfile = await getUserProfile(uid);
       setProfile(nextProfile);
+      if (nextProfile) {
+        setCachedUserPhoto(uid, nextProfile.photoURL ?? null);
+      }
     } catch (error) {
       console.warn('Failed to load user profile:', error);
       setProfile(null);
@@ -52,12 +56,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         try {
           const ensured = await ensureUserProfile(firebaseUser);
           setProfile(ensured);
+          setCachedUserPhoto(firebaseUser.uid, ensured.photoURL ?? null);
         } catch (error) {
           console.warn('Failed to ensure user profile:', error);
           await loadProfile(firebaseUser.uid);
         }
       } else {
         setProfile(null);
+        clearUserPhotoCache();
       }
       setIsLoading(false);
     });

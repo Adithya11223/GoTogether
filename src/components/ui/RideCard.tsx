@@ -1,8 +1,9 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import { format } from 'date-fns';
-import React from 'react';
+import React, { useState } from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { Avatar } from '@/components/ui/Avatar';
 import { FontFamily, Palette, Radius, Shadow, Spacing } from '@/constants/theme';
 import { Ride } from '@/types/models';
 import type { RideMatchResult } from '@/utils/ride-matching';
@@ -12,14 +13,10 @@ interface RideCardProps {
   match?: RideMatchResult;
   matchScore?: number;
   showMatchBadge?: boolean;
+  liveDriverRating?: number | null;
+  liveDriverRatingCount?: number;
   onPress: () => void;
-}
-
-function getInitials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return '?';
-  if (parts.length === 1) return parts[0].slice(0, 1).toUpperCase();
-  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+  onLongPress?: () => void;
 }
 
 function formatDuration(minutes?: number): string {
@@ -31,7 +28,17 @@ function formatDuration(minutes?: number): string {
   return `${hrs}h ${mins}m`;
 }
 
-export function RideCard({ ride, match, matchScore, showMatchBadge, onPress }: RideCardProps) {
+export function RideCard({
+  ride,
+  match,
+  matchScore,
+  showMatchBadge,
+  liveDriverRating,
+  liveDriverRatingCount,
+  onPress,
+  onLongPress,
+}: RideCardProps) {
+  const [coverFailed, setCoverFailed] = useState(false);
   const isBike = ride.vehicleType === 'bike';
   const isCorridorMatch = Boolean(match && match.matchType !== 'exact');
   const displayPrice = isCorridorMatch && match ? match.suggestedFare : ride.pricePerSeat;
@@ -48,8 +55,16 @@ export function RideCard({ ride, match, matchScore, showMatchBadge, onPress }: R
   const helmetIncluded = Boolean(
     ride.preferences?.helmetProvided || ride.vehicleSnapshot.extraHelmetProvided
   );
+  const effectiveRating =
+    liveDriverRating !== undefined ? liveDriverRating : ride.driverSnapshot.rating;
+  const ratingLabel =
+    effectiveRating !== null && effectiveRating !== undefined
+      ? liveDriverRatingCount && liveDriverRatingCount > 0
+        ? `${effectiveRating.toFixed(1)} ★ (${liveDriverRatingCount})`
+        : `${effectiveRating.toFixed(1)} ★`
+      : 'New';
   const vehicleLine = [
-    ride.driverSnapshot.rating !== null ? `${ride.driverSnapshot.rating.toFixed(1)} ★` : 'New',
+    ratingLabel,
     `${ride.vehicleSnapshot.make} ${ride.vehicleSnapshot.model}`.trim(),
     isBike && helmetIncluded ? 'Helmet' : null,
   ]
@@ -92,8 +107,22 @@ export function RideCard({ ride, match, matchScore, showMatchBadge, onPress }: R
   return (
     <Pressable
       onPress={onPress}
+      onLongPress={onLongPress}
+      delayLongPress={320}
       accessibilityRole="button"
       style={({ pressed }) => [styles.card, Shadow.card, pressed && styles.pressed]}>
+      {/* Optional real vehicle cover image */}
+      {ride.vehicleSnapshot.photoURL && !coverFailed ? (
+        <View style={styles.coverWrap}>
+          <Image
+            source={{ uri: ride.vehicleSnapshot.photoURL }}
+            onError={() => setCoverFailed(true)}
+            style={styles.coverImg}
+            resizeMode="cover"
+          />
+        </View>
+      ) : null}
+
       {/* Top Mode Badge + Price */}
       <View style={styles.topRow}>
         <View style={styles.badgeGroup}>
@@ -152,13 +181,12 @@ export function RideCard({ ride, match, matchScore, showMatchBadge, onPress }: R
       {/* Driver Footer */}
       <View style={styles.footer}>
         <View style={styles.driverRow}>
-          {ride.driverSnapshot.photoURL ? (
-            <Image source={{ uri: ride.driverSnapshot.photoURL }} style={styles.avatar} />
-          ) : (
-            <View style={[styles.avatar, styles.avatarFallback]}>
-              <Text style={styles.avatarInitials}>{getInitials(ride.driverSnapshot.fullName)}</Text>
-            </View>
-          )}
+          <Avatar
+            uid={ride.driverId}
+            uri={ride.driverSnapshot.photoURL}
+            name={ride.driverSnapshot.fullName}
+            size={40}
+          />
           <View style={styles.driverInfo}>
             <View style={styles.nameRow}>
               <Text style={styles.driverName} numberOfLines={1}>
@@ -194,6 +222,19 @@ const styles = StyleSheet.create({
   pressed: {
     borderColor: Palette.primary,
     transform: [{ scale: 0.99 }],
+  },
+  coverWrap: {
+    width: '100%',
+    height: 128,
+    borderRadius: Radius.md,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: Palette.outlineVariant,
+    backgroundColor: Palette.surfaceMuted,
+  },
+  coverImg: {
+    width: '100%',
+    height: '100%',
   },
   topRow: {
     flexDirection: 'row',

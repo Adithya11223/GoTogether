@@ -4,6 +4,7 @@ import {
   getDoc,
   getDocs,
   increment,
+  limit,
   onSnapshot,
   orderBy,
   query,
@@ -131,6 +132,24 @@ export function subscribeToMessages(
       onError?.(err);
     }
   );
+}
+
+export async function getRecentMessages(
+  conversationId: string,
+  count = 4
+): Promise<ChatMessage[]> {
+  if (!db) return [];
+  try {
+    const q = query(
+      collection(db, CONVERSATIONS_COLLECTION, conversationId, MESSAGES_SUBCOLLECTION),
+      orderBy('createdAt', 'desc'),
+      limit(count)
+    );
+    const snapshot = await getDocs(q);
+    return snapshot.docs.map((d) => d.data() as ChatMessage).reverse();
+  } catch {
+    return [];
+  }
 }
 
 export async function markConversationRead(

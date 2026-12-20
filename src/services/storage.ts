@@ -55,6 +55,7 @@ async function uploadToSupabaseEdge(params: {
   storagePath: string;
   purpose?: UploadPurpose;
   base64?: string;
+  mimeType?: string;
 }): Promise<string> {
   const currentUser = auth?.currentUser;
   if (!currentUser) {
@@ -67,15 +68,32 @@ async function uploadToSupabaseEdge(params: {
 
   // Use base64 JSON payload (100% immune to Expo SDK 58 / RN 0.88 FormDataPart issues across iOS, Android & Web)
   let base64Data = params.base64;
-  let mimeType = inferredMime;
+  let mimeType =
+    params.mimeType && params.mimeType !== 'application/octet-stream'
+      ? params.mimeType
+      : inferredMime;
 
   if (!base64Data) {
     const localRes = await fetch(params.uri);
+    if (!localRes.ok) {
+      throw new Error('Could not read the selected image file. Please try picking it again.');
+    }
     const blob = await localRes.blob();
+    if (blob.size < 100) {
+      throw new Error('Selected file appears empty or unreadable. Please choose another image.');
+    }
     if (blob.type && blob.type !== 'application/octet-stream') {
       mimeType = blob.type;
     }
     base64Data = await blobToBase64(blob);
+  }
+
+  if (mimeType.toLowerCase() === 'image/jpg') {
+    mimeType = 'image/jpeg';
+  }
+  const rawBase64 = base64Data.includes(',') ? base64Data.split(',')[1] : base64Data;
+  if (!rawBase64 || rawBase64.length < 120) {
+    throw new Error('Selected image data was invalid. Please try picking another photo.');
   }
 
   const response = await fetch(`${SUPABASE_URL}/functions/v1/upload-file`, {
@@ -121,6 +139,7 @@ export async function uploadImageAsync(params: {
   storagePath: string;
   purpose?: UploadPurpose;
   base64?: string;
+  mimeType?: string;
 }): Promise<string> {
   if (isSupabaseStorageConfigured) {
     return uploadToSupabaseEdge(params);

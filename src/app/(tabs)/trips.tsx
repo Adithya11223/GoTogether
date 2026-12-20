@@ -1,17 +1,14 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import { format } from 'date-fns';
 import { router, useFocusEffect } from 'expo-router';
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
   Alert,
-  Image,
   KeyboardAvoidingView,
   Modal,
   Platform,
   Pressable,
   RefreshControl,
-  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -19,6 +16,10 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { Avatar } from '@/components/ui/Avatar';
+import { ErrorStateCard } from '@/components/ui/ErrorStateCard';
+import { GoTogetherLoader, SkeletonCardList } from '@/components/ui/GoTogetherLoader';
+import { IosScrollView } from '@/components/ui/IosScrollView';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { FontFamily, Palette, Radius, Shadow, Spacing } from '@/constants/theme';
 import { useAuth } from '@/providers/AuthProvider';
@@ -26,6 +27,7 @@ import { getOrCreateConversation } from '@/services/chat';
 import { REVIEW_TAG_OPTIONS, submitReview } from '@/services/reviews';
 import { getDriverRides, getRideById, getUserBookings } from '@/services/rides';
 import { Booking, Ride } from '@/types/models';
+import { getFriendlyErrorMessage, logError } from '@/utils/errors';
 
 type TripTab = 'upcoming' | 'published' | 'past';
 
@@ -34,20 +36,22 @@ interface EnrichedBooking {
   ride: Ride | null;
 }
 
-function getInitials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return 'GT';
-  if (parts.length === 1) return parts[0][0].toUpperCase();
-  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
-}
-
 export default function TripsTabScreen() {
   const { user, profile } = useAuth();
-  const [activeTab, setActiveTab] = useState<TripTab>('upcoming');
+  const initialRoleAppliedRef = useRef(false);
+  const [activeTab, setActiveTab] = useState<TripTab>(() =>
+    profile?.travelRole === 'pooler' ? 'published' : 'upcoming'
+  );
+  React.useEffect(() => {
+    if (initialRoleAppliedRef.current || !profile?.travelRole) return;
+    initialRoleAppliedRef.current = true;
+    setActiveTab(profile.travelRole === 'pooler' ? 'published' : 'upcoming');
+  }, [profile?.travelRole]);
   const [bookings, setBookings] = useState<EnrichedBooking[]>([]);
   const [publishedRides, setPublishedRides] = useState<Ride[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [loadError, setLoadError] = useState<unknown>(null);
   const [reviewTarget, setReviewTarget] = useState<EnrichedBooking | null>(null);
   const [reviewRating, setReviewRating] = useState<1 | 2 | 3 | 4 | 5>(5);
   const [reviewTags, setReviewTags] = useState<string[]>(['On-Time']);
@@ -100,7 +104,7 @@ export default function TripsTabScreen() {
     } catch (err) {
       Alert.alert(
         'Could not submit review',
-        err instanceof Error ? err.message : 'Please try again.'
+        getFriendlyErrorMessage(err, 'Please try again.')
       );
     } finally {
       setSubmittingReview(false);
@@ -132,8 +136,10 @@ export default function TripsTabScreen() {
 
       setBookings(enriched);
       setPublishedRides(driverRides);
+      setLoadError(null);
     } catch (err) {
-      console.warn('Failed to load trips:', err);
+      logError('Trips.loadTrips', err);
+      setLoadError(err);
     } finally {
       setIsLoading(false);
       setIsRefreshing(false);
@@ -216,7 +222,7 @@ export default function TripsTabScreen() {
             </View>
           </View>
 
-          <ScrollView
+          <IosScrollView
             contentContainerStyle={styles.scrollContent}
             refreshControl={
               <RefreshControl
@@ -224,13 +230,25 @@ export default function TripsTabScreen() {
                 onRefresh={handleRefresh}
                 tintColor={Palette.primary}
               />
-            }
-            showsVerticalScrollIndicator={false}>
+            }>
             {isLoading ? (
-              <View style={[styles.emptyCard, Shadow.card]}>
-                <ActivityIndicator size="large" color={Palette.primary} />
-                <Text style={styles.emptyDesc}>Loading your trips...</Text>
+              <View style={{ gap: Spacing.md }}>
+                <GoTogetherLoader
+                  variant="inline"
+                  icon="route"
+                  label="Loading your trips..."
+                />
+                <SkeletonCardList count={3} />
               </View>
+            ) : loadError ? (
+              <ErrorStateCard
+                error={loadError}
+                onRetry={() => {
+                  setIsLoading(true);
+                  setLoadError(null);
+                  loadTrips();
+                }}
+              />
             ) : activeTab === 'upcoming' ? (
               upcomingBookings.length === 0 ? (
                 <View style={[styles.emptyCard, Shadow.card]}>
@@ -293,26 +311,19 @@ export default function TripsTabScreen() {
 
                       {booking.rideSnapshot || ride ? (
                         <View style={styles.personRow}>
-                          {(booking.rideSnapshot?.driverPhotoURL ?? ride?.driverSnapshot.photoURL) ? (
-                            <Image
-                              source={{
-                                uri:
-                                  booking.rideSnapshot?.driverPhotoURL ??
-                                  ride?.driverSnapshot.photoURL,
-                              }}
-                              style={styles.avatar}
-                            />
-                          ) : (
-                            <View style={[styles.avatar, styles.avatarFallback]}>
-                              <Text style={styles.avatarText}>
-                                {getInitials(
-                                  booking.rideSnapshot?.driverName ??
-                                    ride?.driverSnapshot.fullName ??
-                                    'GT'
-                                )}
-                              </Text>
-                            </View>
-                          )}
+                          <Avatar
+                            uid={booking.driverId || ride?.driverId}
+                            uri={
+                              booking.rideSnapshot?.driverPhotoURL ??
+                              ride?.driverSnapshot.photoURL
+                            }
+                            name={
+                              booking.rideSnapshot?.driverName ??
+                              ride?.driverSnapshot.fullName ??
+                              'GT'
+                            }
+                            size={38}
+                          />
                           <View style={styles.flex}>
                             <Text style={styles.personName} numberOfLines={1}>
                               {booking.rideSnapshot?.driverName ?? ride?.driverSnapshot.fullName}
@@ -510,88 +521,192 @@ export default function TripsTabScreen() {
               </View>
             ) : (
               <>
-                {pastBookings.map(({ booking, ride }) => (
-                  <View key={`b-${booking.id}`} style={[styles.card, Shadow.card]}>
-                    <View style={styles.rowBetween}>
-                      <Text style={styles.routeTitle}>
-                        {booking.rideSnapshot
-                          ? `${booking.rideSnapshot.originCity} → ${booking.rideSnapshot.destinationCity}`
-                          : ride
-                            ? `${ride.origin.city} → ${ride.destination.city}`
-                            : 'Past Booking'}
-                      </Text>
-                      <View
-                        style={[
-                          styles.statusPill,
-                          booking.status === 'cancelled' && {
-                            backgroundColor: Palette.errorContainer,
-                          },
-                        ]}>
-                        <Text
-                          style={[
-                            styles.statusPillText,
-                            booking.status === 'cancelled' && { color: Palette.error },
-                          ]}>
-                          {booking.status.toUpperCase()}
-                        </Text>
-                      </View>
-                    </View>
-                    <Text style={styles.subText}>
-                      Booked • ₹{booking.totalPrice.toLocaleString('en-IN')} cash
-                      {booking.cancellationReason ? ` • ${booking.cancellationReason}` : ''}
-                    </Text>
+                {pastBookings.map(({ booking, ride }) => {
+                  const isCancelled = booking.status === 'cancelled';
+                  const isBike = (booking.rideSnapshot?.vehicleType || ride?.vehicleType) === 'bike';
+                  const routeLabel = booking.rideSnapshot
+                    ? `${booking.rideSnapshot.originCity} → ${booking.rideSnapshot.destinationCity}`
+                    : ride
+                      ? `${ride.origin.city} → ${ride.destination.city}`
+                      : 'Past Booking';
+                  const dateLabel = booking.rideSnapshot?.departureTime
+                    ? format(new Date(booking.rideSnapshot.departureTime), 'dd MMM yyyy')
+                    : ride
+                      ? format(new Date(ride.departureTime), 'dd MMM yyyy')
+                      : '';
 
-                    {booking.status === 'completed' ? (
-                      booking.reviewedByPassenger ? (
-                        <View style={styles.reviewedBadge}>
-                          <MaterialIcons
-                            name="check-circle"
-                            size={14}
-                            color={Palette.onSuccessContainer}
-                          />
-                          <Text style={styles.reviewedText}>Reviewed</Text>
+                  return (
+                    <Pressable
+                      key={`b-${booking.id}`}
+                      onPress={() =>
+                        router.push({
+                          pathname: '/booked-ride-details',
+                          params: { bookingId: booking.id },
+                        })
+                      }
+                      style={[styles.card, Shadow.card, styles.pastCard]}>
+                      {/* Top Meta Row */}
+                      <View style={styles.rowBetween}>
+                        <View style={styles.pastBadgeRow}>
+                          <View style={[styles.modeBadge, isBike ? styles.bikeBadge : styles.carBadge]}>
+                            <MaterialIcons
+                              name={isBike ? 'two-wheeler' : 'directions-car'}
+                              size={13}
+                              color={isBike ? Palette.onAmberBike : Palette.onPrimaryContainer}
+                            />
+                            <Text style={[styles.modeText, isBike ? styles.bikeText : styles.carText]}>
+                              Booked
+                            </Text>
+                          </View>
+                          {dateLabel ? <Text style={styles.pastDate}>{dateLabel}</Text> : null}
                         </View>
-                      ) : (
-                        <Pressable
-                          onPress={() => openReviewModal({ booking, ride })}
-                          style={styles.rateBtn}>
-                          <MaterialIcons name="star" size={16} color={Palette.onAmberContainer} />
-                          <Text style={styles.rateBtnText}>Rate Host</Text>
-                        </Pressable>
-                      )
-                    ) : null}
-                  </View>
-                ))}
-                {pastPublished.map((ride) => (
-                  <View key={`r-${ride.id}`} style={[styles.card, Shadow.card]}>
-                    <View style={styles.rowBetween}>
-                      <Text style={styles.routeTitle}>
+                        <View
+                          style={[
+                            styles.statusPill,
+                            !isCancelled && { backgroundColor: Palette.successContainer },
+                            isCancelled && { backgroundColor: Palette.errorContainer },
+                          ]}>
+                          <Text
+                            style={[
+                              styles.statusPillText,
+                              !isCancelled && { color: Palette.onSuccessContainer },
+                              isCancelled && { color: Palette.error },
+                            ]}>
+                            {booking.status.toUpperCase()}
+                          </Text>
+                        </View>
+                      </View>
+
+                      {/* Route */}
+                      <Text style={styles.routeTitle} numberOfLines={2}>
+                        {routeLabel}
+                      </Text>
+
+                      {booking.cancellationReason ? (
+                        <Text style={styles.pastNote} numberOfLines={2}>
+                          {booking.cancellationReason}
+                        </Text>
+                      ) : null}
+
+                      {/* Footer Chips + Action */}
+                      <View style={styles.pastFooter}>
+                        <View style={styles.pastChips}>
+                          <View style={styles.infoChip}>
+                            <Text style={styles.infoChipText}>
+                              ₹{booking.totalPrice.toLocaleString('en-IN')}
+                            </Text>
+                          </View>
+                          {booking.status === 'completed' ? (
+                            booking.reviewedByPassenger ? (
+                              <View style={styles.reviewedBadge}>
+                                <MaterialIcons
+                                  name="check-circle"
+                                  size={13}
+                                  color={Palette.onSuccessContainer}
+                                />
+                                <Text style={styles.reviewedText}>Reviewed</Text>
+                              </View>
+                            ) : (
+                              <Pressable
+                                onPress={(e) => {
+                                  e.stopPropagation();
+                                  openReviewModal({ booking, ride });
+                                }}
+                                style={styles.rateBtn}>
+                                <MaterialIcons name="star" size={14} color={Palette.onAmberContainer} />
+                                <Text style={styles.rateBtnText}>Rate Host</Text>
+                              </Pressable>
+                            )
+                          ) : null}
+                        </View>
+                        <View style={styles.viewCue}>
+                          <Text style={styles.viewCueText}>Details</Text>
+                          <MaterialIcons name="chevron-right" size={16} color={Palette.primary} />
+                        </View>
+                      </View>
+                    </Pressable>
+                  );
+                })}
+                {pastPublished.map((ride) => {
+                  const bookedCount = Math.max(0, ride.totalSeats - ride.availableSeats);
+                  const isCancelled = ride.status === 'cancelled';
+                  const isBike = ride.vehicleType === 'bike';
+
+                  return (
+                    <Pressable
+                      key={`r-${ride.id}`}
+                      onPress={() =>
+                        router.push({
+                          pathname: '/manage-published-ride',
+                          params: { rideId: ride.id },
+                        })
+                      }
+                      style={[styles.card, Shadow.card, styles.pastCard]}>
+                      {/* Top Meta Row */}
+                      <View style={styles.rowBetween}>
+                        <View style={styles.pastBadgeRow}>
+                          <View style={[styles.modeBadge, isBike ? styles.bikeBadge : styles.carBadge]}>
+                            <MaterialIcons
+                              name={isBike ? 'two-wheeler' : 'directions-car'}
+                              size={13}
+                              color={isBike ? Palette.onAmberBike : Palette.onPrimaryContainer}
+                            />
+                            <Text style={[styles.modeText, isBike ? styles.bikeText : styles.carText]}>
+                              {isBike ? 'Bike' : 'Car'}
+                            </Text>
+                          </View>
+                          <Text style={styles.pastDate}>
+                            {format(new Date(ride.departureTime), 'dd MMM yyyy')}
+                          </Text>
+                        </View>
+                        <View
+                          style={[
+                            styles.statusPill,
+                            !isCancelled && { backgroundColor: Palette.successContainer },
+                            isCancelled && { backgroundColor: Palette.errorContainer },
+                          ]}>
+                          <Text
+                            style={[
+                              styles.statusPillText,
+                              !isCancelled && { color: Palette.onSuccessContainer },
+                              isCancelled && { color: Palette.error },
+                            ]}>
+                            {ride.status.toUpperCase()}
+                          </Text>
+                        </View>
+                      </View>
+
+                      {/* Route */}
+                      <Text style={styles.routeTitle} numberOfLines={2}>
                         {ride.origin.city} → {ride.destination.city}
                       </Text>
-                      <View
-                        style={[
-                          styles.statusPill,
-                          ride.status === 'cancelled' && {
-                            backgroundColor: Palette.errorContainer,
-                          },
-                        ]}>
-                        <Text
-                          style={[
-                            styles.statusPillText,
-                            ride.status === 'cancelled' && { color: Palette.error },
-                          ]}>
-                          {ride.status.toUpperCase()}
-                        </Text>
+
+                      {/* Footer Chips + Action */}
+                      <View style={styles.pastFooter}>
+                        <View style={styles.pastChips}>
+                          <View style={styles.infoChip}>
+                            <Text style={styles.infoChipText}>
+                              ₹{ride.pricePerSeat.toLocaleString('en-IN')}/seat
+                            </Text>
+                          </View>
+                          <View style={styles.infoChip}>
+                            <MaterialIcons name="group" size={13} color={Palette.onSurfaceVariant} />
+                            <Text style={styles.infoChipText}>
+                              {bookedCount}/{ride.totalSeats}
+                            </Text>
+                          </View>
+                        </View>
+                        <View style={styles.viewCue}>
+                          <Text style={styles.viewCueText}>Summary</Text>
+                          <MaterialIcons name="chevron-right" size={16} color={Palette.primary} />
+                        </View>
                       </View>
-                    </View>
-                    <Text style={styles.subText}>
-                      Published • {format(new Date(ride.departureTime), 'dd MMM yyyy')}
-                    </Text>
-                  </View>
-                ))}
+                    </Pressable>
+                  );
+                })}
               </>
             )}
-          </ScrollView>
+          </IosScrollView>
         </>
       )}
 
@@ -791,6 +906,69 @@ const styles = StyleSheet.create({
     borderColor: Palette.outlineVariant,
     padding: Spacing.lg,
     gap: Spacing.md,
+    overflow: 'hidden',
+  },
+  flexText: { flex: 1, minWidth: 0 },
+  pastCard: { gap: Spacing.sm },
+  pastBadgeRow: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.sm,
+    minWidth: 0,
+  },
+  pastDate: {
+    fontFamily: FontFamily.semiBold,
+    fontSize: 12,
+    color: Palette.onSurfaceVariant,
+    flexShrink: 1,
+  },
+  pastNote: {
+    fontFamily: FontFamily.regular,
+    fontSize: 12,
+    color: Palette.onSurfaceVariant,
+  },
+  pastFooter: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: Spacing.sm,
+    paddingTop: Spacing.sm,
+    borderTopWidth: 1,
+    borderTopColor: Palette.outlineVariant,
+  },
+  pastChips: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
+    minWidth: 0,
+  },
+  infoChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 4,
+    borderRadius: Radius.full,
+    backgroundColor: Palette.surfaceMuted,
+  },
+  infoChipText: {
+    fontFamily: FontFamily.semiBold,
+    fontSize: 12,
+    color: Palette.onSurface,
+  },
+  viewCue: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    flexShrink: 0,
+  },
+  viewCueText: {
+    fontFamily: FontFamily.semiBold,
+    fontSize: 12,
+    color: Palette.primary,
   },
   rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.sm },
   modeBadge: {
@@ -814,6 +992,7 @@ const styles = StyleSheet.create({
   },
   otpBadgeText: { fontFamily: FontFamily.monoSemiBold, fontSize: 12, color: Palette.onPrimaryContainer },
   statusPill: {
+    flexShrink: 0,
     paddingHorizontal: Spacing.sm,
     paddingVertical: 4,
     borderRadius: Radius.full,

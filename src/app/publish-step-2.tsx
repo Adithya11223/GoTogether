@@ -124,6 +124,7 @@ export default function PublishStep2Screen() {
           model: selectedVehicle.model,
           color: selectedVehicle.color,
           plateNumber: selectedVehicle.plateNumber,
+          photoURL: selectedVehicle.photoURL,
           extraHelmetProvided: isBike ? helmetProvided : undefined,
         },
         origin: originPoint,

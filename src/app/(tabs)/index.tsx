@@ -1,9 +1,8 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import { format } from 'date-fns';
 import { router } from 'expo-router';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
-  ActivityIndicator,
   Alert,
   Image,
   Pressable,
@@ -14,14 +13,19 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { Avatar } from '@/components/ui/Avatar';
+import { ErrorStateCard } from '@/components/ui/ErrorStateCard';
+import { GoTogetherLoader } from '@/components/ui/GoTogetherLoader';
+import { IosScrollView } from '@/components/ui/IosScrollView';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { FontFamily, Palette, Radius, Shadow, Spacing } from '@/constants/theme';
 import { useAuth } from '@/providers/AuthProvider';
 import { useSearch } from '@/providers/SearchProvider';
 import { computeDrivingRoute, RouteResult } from '@/services/location-search';
-import { subscribeToNotifications } from '@/services/notifications';
+import { shouldShowNotification, subscribeToNotifications } from '@/services/notifications';
 import { getActiveRoutesSummary, PopularRouteSummary } from '@/services/rides';
 import { VehicleType } from '@/types/models';
+import { logError } from '@/utils/errors';
 import { meetsMinRideDistance, MIN_RIDE_DISTANCE_KM } from '@/utils/ride-matching';
 
 function getGreetingPrefix(): string {
@@ -29,13 +33,6 @@ function getGreetingPrefix(): string {
   if (hour < 12) return 'Good morning';
   if (hour < 17) return 'Good afternoon';
   return 'Good evening';
-}
-
-function getInitials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return 'GT';
-  if (parts.length === 1) return parts[0].slice(0, 1).toUpperCase();
-  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
 
 const MODE_OPTIONS: {
@@ -66,11 +63,22 @@ export default function HomeExploreScreen() {
 
   const [activeRoutes, setActiveRoutes] = useState<PopularRouteSummary[]>([]);
   const [routesLoading, setRoutesLoading] = useState(true);
+  const [routesError, setRoutesError] = useState<unknown>(null);
   const [unreadNotifications, setUnreadNotifications] = useState(0);
+  const appliedBikePrefRef = useRef<boolean | undefined>(undefined);
   const [routeEstimateEntry, setRouteEstimateEntry] = useState<{
     key: string;
     result: RouteResult;
   } | null>(null);
+
+  // Sync "Default to Bike Pool mode" from Settings whenever it loads or changes
+  const defaultBikePool = profile?.appSettings?.defaultBikePool;
+  useEffect(() => {
+    if (defaultBikePool === undefined) return;
+    if (appliedBikePrefRef.current === defaultBikePool) return;
+    appliedBikePrefRef.current = defaultBikePool;
+    setVehicleMode(defaultBikePool ? 'bike' : 'all');
+  }, [defaultBikePool, setVehicleMode]);
 
   useEffect(() => {
     if (!user) {
@@ -78,11 +86,14 @@ export default function HomeExploreScreen() {
     }
     const unsub = subscribeToNotifications(
       user.uid,
-      (list) => setUnreadNotifications(list.filter((n) => !n.isRead).length),
+      (list) =>
+        setUnreadNotifications(
+          list.filter((n) => !n.isRead && shouldShowNotification(n, profile?.appSettings)).length
+        ),
       () => {}
     );
     return unsub;
-  }, [user]);
+  }, [user, profile?.appSettings]);
 
   const routeKey =
     originPoint && destinationPoint
@@ -110,9 +121,13 @@ export default function HomeExploreScreen() {
     (async () => {
       try {
         const list = await getActiveRoutesSummary(6);
-        if (mounted) setActiveRoutes(list);
+        if (mounted) {
+          setActiveRoutes(list);
+          setRoutesError(null);
+        }
       } catch (err) {
-        console.warn('Unable to load active routes:', err);
+        logError('Explore.activeRoutes', err);
+        if (mounted) setRoutesError(err);
       } finally {
         if (mounted) setRoutesLoading(false);
       }
@@ -153,9 +168,8 @@ export default function HomeExploreScreen() {
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
-      <ScrollView
+      <IosScrollView
         contentContainerStyle={styles.scrollContent}
-        showsVerticalScrollIndicator={false}
         keyboardShouldPersistTaps="handled">
         {/* Greeting Header */}
         <View style={styles.header}>
@@ -174,15 +188,12 @@ export default function HomeExploreScreen() {
             <Pressable
               onPress={() => router.push('/(tabs)/profile')}
               accessibilityLabel="Open Profile">
-              {profile?.photoURL ? (
-                <Image source={{ uri: profile.photoURL }} style={styles.avatar} />
-              ) : (
-                <View style={[styles.avatar, styles.avatarFallback]}>
-                  <Text style={styles.avatarText}>
-                    {getInitials(profile?.fullName || user?.displayName || '')}
-                  </Text>
-                </View>
-              )}
+              <Avatar
+                uid={user?.uid}
+                uri={profile?.photoURL}
+                name={profile?.fullName || user?.displayName || 'GT'}
+                size={42}
+              />
             </Pressable>
           </View>
         </View>
@@ -320,7 +331,15 @@ export default function HomeExploreScreen() {
         {/* Active Routes from Firestore */}
         <View style={styles.section}>
           <View style={styles.sectionHeader}>
-            <Text style={styles.sectionTitle}>Active routes</Text>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.xs }}>
+              <Text style={styles.sectionTitle}>Active routes</Text>
+              {profile?.appSettings?.routeAlerts ? (
+                <View style={styles.routeAlertPill}>
+                  <MaterialIcons name="notifications-active" size={11} color={Palette.primary} />
+                  <Text style={styles.routeAlertText}>Alerts on</Text>
+                </View>
+              ) : null}
+            </View>
             <Pressable onPress={handleSearch}>
               <Text style={styles.seeAll}>See all</Text>
             </Pressable>
@@ -328,9 +347,28 @@ export default function HomeExploreScreen() {
 
           {routesLoading ? (
             <View style={[styles.emptyRouteCard, Shadow.card]}>
-              <ActivityIndicator size="small" color={Palette.primary} />
-              <Text style={styles.emptyRouteDesc}>Loading live routes...</Text>
+              <GoTogetherLoader
+                variant="inline"
+                icon={vehicleMode === 'bike' ? 'bike' : 'car'}
+                label="Finding live routes..."
+              />
             </View>
+          ) : routesError ? (
+            <ErrorStateCard
+              error={routesError}
+              title="Could not load live routes"
+              onRetry={() => {
+                setRoutesLoading(true);
+                setRoutesError(null);
+                getActiveRoutesSummary(6)
+                  .then((list) => setActiveRoutes(list))
+                  .catch((err) => {
+                    logError('Explore.activeRoutes.retry', err);
+                    setRoutesError(err);
+                  })
+                  .finally(() => setRoutesLoading(false));
+              }}
+            />
           ) : activeRoutes.length === 0 ? (
             <View style={[styles.emptyRouteCard, Shadow.card]}>
               <View style={styles.emptyIconWrap}>
@@ -414,7 +452,7 @@ export default function HomeExploreScreen() {
             </Text>
           </View>
         </Pressable>
-      </ScrollView>
+      </IosScrollView>
     </SafeAreaView>
   );
 }
@@ -644,6 +682,20 @@ const styles = StyleSheet.create({
     fontFamily: FontFamily.semiBold,
     fontSize: 12,
     color: Palette.primary,
+  },
+  routeAlertPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: 7,
+    paddingVertical: 2,
+    borderRadius: Radius.full,
+    backgroundColor: Palette.primaryContainer,
+  },
+  routeAlertText: {
+    fontFamily: FontFamily.semiBold,
+    fontSize: 10,
+    color: Palette.onPrimaryContainer,
   },
   routesScroll: {
     gap: Spacing.md,

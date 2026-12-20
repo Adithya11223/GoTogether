@@ -1,5 +1,6 @@
 import {
   collection,
+  deleteDoc,
   doc,
   getDocs,
   onSnapshot,
@@ -11,11 +12,44 @@ import {
 } from 'firebase/firestore';
 
 import { db, requireDb } from '@/config/firebase';
-import type { AppNotification } from '@/types/models';
+import type { AppNotification, UserProfile } from '@/types/models';
 import { stripUndefined } from '@/utils/firestore';
 import { notificationCreateSchema } from '@/utils/validators';
 
 const NOTIFICATIONS_COLLECTION = 'notifications';
+
+const OTP_TRIP_ALERT_TYPES = new Set([
+  'otp_verified',
+  'booking_confirmed',
+  'booking_requested',
+  'booking_rejected',
+  'booking_cancelled',
+  'ride_cancelled',
+  'ride_completed',
+]);
+
+/**
+ * Enforces the user's Notification toggles saved in Settings (`appSettings`).
+ */
+export function shouldShowNotification(
+  item: AppNotification,
+  appSettings?: UserProfile['appSettings']
+): boolean {
+  const settings = appSettings ?? {};
+  if (item.category === 'chat' && settings.chatAlerts === false) {
+    return false;
+  }
+  if (
+    (OTP_TRIP_ALERT_TYPES.has(item.type) || item.category === 'trips') &&
+    settings.otpAlerts === false
+  ) {
+    return false;
+  }
+  if (item.type === 'route_alert' && !settings.routeAlerts) {
+    return false;
+  }
+  return true;
+}
 
 /**
  * Persists a user notification in Firestore. Safe best-effort helper — validates with Zod.
@@ -111,6 +145,33 @@ export async function markAllNotificationsRead(userId: string): Promise<void> {
   const now = Date.now();
   for (const item of snapshot.docs) {
     batch.update(item.ref, { isRead: true, readAt: now });
+  }
+  await batch.commit();
+}
+
+/**
+ * Deletes ONLY this notification document from the recipient's inbox.
+ * Never touches rides, bookings, chats, reviews, or any other collection.
+ */
+export async function deleteNotification(notificationId: string): Promise<void> {
+  const firestore = requireDb();
+  await deleteDoc(doc(firestore, NOTIFICATIONS_COLLECTION, notificationId));
+}
+
+/**
+ * Clears all notification documents owned by `userId`.
+ * Leaves rides, bookings, chats, and reviews completely untouched.
+ */
+export async function clearAllNotifications(userId: string): Promise<void> {
+  const firestore = requireDb();
+  const snapshot = await getDocs(
+    query(collection(firestore, NOTIFICATIONS_COLLECTION), where('userId', '==', userId))
+  );
+  if (snapshot.empty) return;
+
+  const batch = writeBatch(firestore);
+  for (const item of snapshot.docs) {
+    batch.delete(item.ref);
   }
   await batch.commit();
 }

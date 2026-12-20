@@ -3,8 +3,8 @@ import { format } from 'date-fns';
 import { router, useLocalSearchParams } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import {
-  ActivityIndicator,
   Alert,
+  Image,
   ScrollView,
   StyleSheet,
   Text,
@@ -12,6 +12,9 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { ErrorStateCard } from '@/components/ui/ErrorStateCard';
+import { GoTogetherLoader } from '@/components/ui/GoTogetherLoader';
+import { LiveTripShareCard } from '@/components/ui/LiveTripShareCard';
 import { RouteMapView } from '@/components/ui/RouteMapView';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { SecondaryButton } from '@/components/ui/SecondaryButton';
@@ -19,14 +22,20 @@ import { FontFamily, Palette, Radius, Shadow, Spacing } from '@/constants/theme'
 import { useAuth } from '@/providers/AuthProvider';
 import { getOrCreateConversation } from '@/services/chat';
 import { getBookingById, getRideById } from '@/services/rides';
+import { getVehicleById } from '@/services/users';
 import { Booking, Ride } from '@/types/models';
+import { logError } from '@/utils/errors';
 
 export default function BookedRideDetailsScreen() {
   const { bookingId } = useLocalSearchParams<{ bookingId?: string }>();
   const { user, profile } = useAuth();
   const [booking, setBooking] = useState<Booking | null>(null);
   const [ride, setRide] = useState<Ride | null>(null);
+  const [vehiclePhotoUrl, setVehiclePhotoUrl] = useState<string | null>(null);
+  const [vehicleImgFailed, setVehicleImgFailed] = useState(false);
   const [isLoading, setIsLoading] = useState(Boolean(bookingId));
+  const [loadError, setLoadError] = useState<unknown>(null);
+  const [retryTick, setRetryTick] = useState(0);
 
   useEffect(() => {
     if (!bookingId) return;
@@ -38,7 +47,19 @@ export default function BookedRideDetailsScreen() {
         if (mounted) {
           setBooking(b);
           setRide(r);
+          setVehiclePhotoUrl(r?.vehicleSnapshot.photoURL || null);
+          setLoadError(null);
         }
+        if (mounted && r && !r.vehicleSnapshot.photoURL && r.vehicleId) {
+          getVehicleById(r.vehicleId)
+            .then((v) => {
+              if (mounted && v?.photoURL) setVehiclePhotoUrl(v.photoURL);
+            })
+            .catch(() => {});
+        }
+      } catch (err) {
+        logError('BookedRideDetails.load', err);
+        if (mounted) setLoadError(err);
       } finally {
         if (mounted) setIsLoading(false);
       }
@@ -46,7 +67,7 @@ export default function BookedRideDetailsScreen() {
     return () => {
       mounted = false;
     };
-  }, [bookingId]);
+  }, [bookingId, retryTick]);
 
   const handleCancel = () => {
     if (!booking) return;
@@ -57,8 +78,27 @@ export default function BookedRideDetailsScreen() {
     return (
       <SafeAreaView style={styles.safeArea}>
         <ScreenHeader title="Booked Ride" />
-        <View style={styles.center}>
-          <ActivityIndicator size="large" color={Palette.primary} />
+        <GoTogetherLoader
+          label="Loading your booking..."
+          sublabel="Fetching boarding OTP & live trip pass"
+        />
+      </SafeAreaView>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <SafeAreaView style={styles.safeArea}>
+        <ScreenHeader title="Booked Ride" />
+        <View style={{ padding: Spacing.pageX, flex: 1, justifyContent: 'center' }}>
+          <ErrorStateCard
+            error={loadError}
+            onRetry={() => {
+              setIsLoading(true);
+              setLoadError(null);
+              setRetryTick((t) => t + 1);
+            }}
+          />
         </View>
       </SafeAreaView>
     );
@@ -131,6 +171,14 @@ export default function BookedRideDetailsScreen() {
         ) : null}
 
         <View style={[styles.card, Shadow.card]}>
+          {vehiclePhotoUrl && !vehicleImgFailed ? (
+            <Image
+              source={{ uri: vehiclePhotoUrl }}
+              onError={() => setVehicleImgFailed(true)}
+              style={styles.vehicleCover}
+              resizeMode="cover"
+            />
+          ) : null}
           <Text style={styles.routeTitle}>
             {ride.origin.city} → {ride.destination.city}
           </Text>
@@ -178,6 +226,16 @@ export default function BookedRideDetailsScreen() {
             </View>
           ) : null}
         </View>
+
+        {user && (booking.status === 'confirmed' || booking.status === 'pending') ? (
+          <LiveTripShareCard
+            ride={ride}
+            ownerId={user.uid}
+            ownerName={profile?.fullName || user.displayName || 'GoTogether Member'}
+            ownerRole="passenger"
+            bookingId={booking.id}
+          />
+        ) : null}
 
         <SecondaryButton
           label="Message Pooler"
@@ -276,6 +334,14 @@ const styles = StyleSheet.create({
     gap: Spacing.sm,
   },
   routeTitle: { fontFamily: FontFamily.bold, fontSize: 18, color: Palette.onSurface },
+  vehicleCover: {
+    width: '100%',
+    height: 150,
+    borderRadius: Radius.md,
+    borderWidth: 1,
+    borderColor: Palette.outlineVariant,
+    backgroundColor: Palette.surfaceMuted,
+  },
   subText: { fontFamily: FontFamily.regular, fontSize: 12, color: Palette.onSurfaceVariant },
   divider: { height: 1, backgroundColor: Palette.outlineVariant, marginVertical: 4 },
   rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.sm },

@@ -2,9 +2,7 @@ import { MaterialIcons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
-  ActivityIndicator,
   Alert,
-  Image,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -13,23 +11,20 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { Avatar } from '@/components/ui/Avatar';
+import { ErrorStateCard } from '@/components/ui/ErrorStateCard';
+import { GoTogetherLoader } from '@/components/ui/GoTogetherLoader';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { FontFamily, Palette, Radius, Shadow, Spacing } from '@/constants/theme';
 import { getRideById, getRideCoTravellers } from '@/services/rides';
 import { CoTraveller, Ride } from '@/types/models';
+import { logError } from '@/utils/errors';
 
 interface SeatDef {
   id: string;
   label: string;
   isDriver?: boolean;
-}
-
-function getInitials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return 'GT';
-  if (parts.length === 1) return parts[0][0].toUpperCase();
-  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
 }
 
 function buildCabinRows(
@@ -91,6 +86,8 @@ export default function SeatSelectionScreen() {
   const [ride, setRide] = useState<Ride | null>(null);
   const [coTravellers, setCoTravellers] = useState<CoTraveller[]>([]);
   const [isLoading, setIsLoading] = useState(Boolean(rideId));
+  const [loadError, setLoadError] = useState<unknown>(null);
+  const [retryTick, setRetryTick] = useState(0);
   const [selectedSeats, setSelectedSeats] = useState<string[]>([]);
 
   useEffect(() => {
@@ -101,7 +98,12 @@ export default function SeatSelectionScreen() {
         if (mounted) {
           setRide(doc);
           setCoTravellers(roster.filter((b) => b.status === 'confirmed'));
+          setLoadError(null);
         }
+      })
+      .catch((err) => {
+        logError('SeatSelection.load', err);
+        if (mounted) setLoadError(err);
       })
       .finally(() => {
         if (mounted) setIsLoading(false);
@@ -109,7 +111,7 @@ export default function SeatSelectionScreen() {
     return () => {
       mounted = false;
     };
-  }, [rideId]);
+  }, [rideId, retryTick]);
 
   const capacity = ride?.totalSeatingCapacity ?? Math.max(5, (ride?.totalSeats ?? 4) + 1);
   const seatStyle = ride?.seatStyle ?? (capacity === 6 ? 'captain' : 'bench');
@@ -118,10 +120,36 @@ export default function SeatSelectionScreen() {
     () => buildCabinRows(capacity, seatStyle, drivingSide),
     [capacity, seatStyle, drivingSide]
   );
-  const bookedSet = useMemo(() => new Set(ride?.bookedSeatIds ?? []), [ride?.bookedSeatIds]);
+  const bookedSet = useMemo(() => {
+    const ids = new Set(ride?.bookedSeatIds ?? []);
+    for (const t of coTravellers) {
+      for (const s of t.seatLabels ?? []) {
+        ids.add(s);
+      }
+    }
+    return ids;
+  }, [ride?.bookedSeatIds, coTravellers]);
+  const bookedOccupant = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const t of coTravellers) {
+      const short = (t.fullName || 'Booked').trim().split(/\s+/)[0];
+      for (const s of t.seatLabels ?? []) {
+        map.set(s, short);
+      }
+    }
+    return map;
+  }, [coTravellers]);
   const maxSelectable = Math.min(ride?.availableSeats ?? 0, 3);
 
   const toggleSeat = (seatId: string) => {
+    if (bookedSet.has(seatId)) {
+      Alert.alert('Seat unavailable', `Seat ${seatId} is already booked by another passenger.`);
+      return;
+    }
+    if (maxSelectable <= 0) {
+      Alert.alert('Ride full', 'No seats are currently left on this ride.');
+      return;
+    }
     setSelectedSeats((prev) => {
       if (prev.includes(seatId)) {
         return prev.filter((id) => id !== seatId);
@@ -141,8 +169,27 @@ export default function SeatSelectionScreen() {
     return (
       <SafeAreaView style={styles.safeArea}>
         <ScreenHeader title="Select Seats" />
-        <View style={styles.center}>
-          <ActivityIndicator size="large" color={Palette.primary} />
+        <GoTogetherLoader
+          label="Loading cabin layout..."
+          sublabel="Checking open & reserved seats"
+        />
+      </SafeAreaView>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <SafeAreaView style={styles.safeArea}>
+        <ScreenHeader title="Select Seats" />
+        <View style={{ padding: Spacing.pageX, flex: 1, justifyContent: 'center' }}>
+          <ErrorStateCard
+            error={loadError}
+            onRetry={() => {
+              setIsLoading(true);
+              setLoadError(null);
+              setRetryTick((t) => t + 1);
+            }}
+          />
         </View>
       </SafeAreaView>
     );
@@ -182,7 +229,11 @@ export default function SeatSelectionScreen() {
               <Text style={styles.cabinTitle}>
                 {ride.vehicleSnapshot.make} {ride.vehicleSnapshot.model} • Cabin
               </Text>
-              <Text style={styles.subText}>Tap an available seat to select</Text>
+              <Text style={styles.subText}>
+                {ride.availableSeats <= 0
+                  ? 'All seats are currently booked'
+                  : 'Tap an available seat to select'}
+              </Text>
             </View>
             <View style={styles.openPill}>
               <Text style={styles.openPillText}>{ride.availableSeats} Open</Text>
@@ -200,11 +251,12 @@ export default function SeatSelectionScreen() {
                   if (seat.isDriver) {
                     return (
                       <View key={seat.id} style={[styles.seatBox, styles.seatDriver]}>
-                        <View style={styles.driverAvatar}>
-                          <Text style={styles.driverInitials}>
-                            {getInitials(ride.driverSnapshot.fullName)}
-                          </Text>
-                        </View>
+                        <Avatar
+                          uid={ride.driverId}
+                          uri={ride.driverSnapshot.photoURL}
+                          name={ride.driverSnapshot.fullName}
+                          size={30}
+                        />
                         <Text style={styles.driverLabel} numberOfLines={1}>
                           Host
                         </Text>
@@ -243,7 +295,9 @@ export default function SeatSelectionScreen() {
                           isSelected && styles.seatLabelSelected,
                         ]}
                         numberOfLines={1}>
-                        {isBooked ? `${seat.id} • Booked` : seat.label}
+                        {isBooked
+                          ? `${seat.id} • ${bookedOccupant.get(seat.id) || 'Booked'}`
+                          : seat.label}
                       </Text>
                     </Pressable>
                   );
@@ -290,13 +344,12 @@ export default function SeatSelectionScreen() {
               <View
                 key={traveller.bookingId}
                 style={[styles.travellerRow, idx > 0 && styles.travellerBorder]}>
-                {traveller.photoURL ? (
-                  <Image source={{ uri: traveller.photoURL }} style={styles.tAvatar} />
-                ) : (
-                  <View style={[styles.tAvatar, styles.tAvatarFallback]}>
-                    <Text style={styles.tInitials}>{getInitials(traveller.fullName)}</Text>
-                  </View>
-                )}
+                <Avatar
+                  uid={traveller.passengerId}
+                  uri={traveller.photoURL}
+                  name={traveller.fullName}
+                  size={38}
+                />
                 <View style={styles.flex}>
                   <Text style={styles.tName} numberOfLines={1}>
                     {traveller.fullName}
@@ -328,13 +381,17 @@ export default function SeatSelectionScreen() {
       <View style={styles.footer}>
         <View style={styles.summaryCol}>
           <Text style={styles.subText}>
-            {selectedSeats.length === 0 ? 'Tap seats above' : `Seat ${selectedSeats.join(', ')}`}
+            {ride.availableSeats <= 0
+              ? 'No seats left'
+              : selectedSeats.length === 0
+                ? 'Tap seats above'
+                : `Seat ${selectedSeats.join(', ')}`}
           </Text>
           <Text style={styles.totalPrice}>₹{totalCash.toLocaleString('en-IN')}</Text>
         </View>
         <PrimaryButton
-          label="Continue"
-          disabled={selectedSeats.length === 0}
+          label={ride.availableSeats <= 0 ? 'Full' : 'Continue'}
+          disabled={ride.availableSeats <= 0 || selectedSeats.length === 0}
           onPress={() =>
             router.push({
               pathname: '/booking-checkout',

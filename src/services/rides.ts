@@ -18,6 +18,7 @@ import {
 
 import { auth, db, requireDb } from '@/config/firebase';
 import { closeRideConversations } from '@/services/chat';
+import { stopRideLiveShares } from '@/services/live-tracking';
 import { calculateInsertionDetour, getRouteMetrics } from '@/services/location-search';
 import { createNotification } from '@/services/notifications';
 import { Booking, CoTraveller, Ride, RideSearchFilters } from '@/types/models';
@@ -53,6 +54,66 @@ export async function getRideCoTravellers(rideId: string): Promise<CoTraveller[]
   } catch {
     return [];
   }
+}
+
+export interface RideSeatLookup {
+  rideId: string;
+  driverId: string;
+  vehicleType: Ride['vehicleType'];
+  totalSeatingCapacity?: number;
+  seatStyle?: 'captain' | 'bench';
+  drivingSide?: 'rhd' | 'lhd';
+  /** Maps passengerId -> assigned seat labels (e.g. `['A1']` or `['B1', 'B2']`). */
+  seatsByPassenger: Record<string, string[]>;
+}
+
+/**
+ * Loads seating layout metadata + passenger-to-seat assignments for chat badges.
+ * Uses the public-safe `coTravellers` subcollection; if the viewer is the driver,
+ * also checks closed/completed `bookings` so past-trip chats retain seat positions.
+ */
+export async function getRideSeatLookup(
+  rideId: string,
+  viewerUid?: string
+): Promise<RideSeatLookup | null> {
+  const ride = await getRideById(rideId).catch(() => null);
+  if (!ride) return null;
+
+  const seatsByPassenger: Record<string, string[]> = {};
+  const coTravellers = await getRideCoTravellers(rideId);
+  for (const t of coTravellers) {
+    if (t.status !== 'confirmed') continue;
+    if (t.seatLabels && t.seatLabels.length > 0) {
+      seatsByPassenger[t.passengerId] = t.seatLabels;
+    } else if (ride.vehicleType === 'bike') {
+      seatsByPassenger[t.passengerId] = ['Pillion'];
+    }
+  }
+
+  if (viewerUid && ride.driverId === viewerUid) {
+    const bookings = await getRideBookings(rideId, viewerUid, { includeClosed: true }).catch(
+      () => []
+    );
+    for (const b of bookings) {
+      if (b.status !== 'confirmed' && b.status !== 'completed') continue;
+      if (seatsByPassenger[b.passengerId]?.length) continue;
+      if (b.seatLabels && b.seatLabels.length > 0) {
+        seatsByPassenger[b.passengerId] = b.seatLabels;
+      } else if (ride.vehicleType === 'bike') {
+        seatsByPassenger[b.passengerId] = ['Pillion'];
+      }
+    }
+  }
+
+  return {
+    rideId: ride.id,
+    driverId: ride.driverId,
+    vehicleType: ride.vehicleType,
+    totalSeatingCapacity: ride.totalSeatingCapacity,
+    seatStyle: ride.seatStyle,
+    drivingSide: ride.drivingSide,
+    seatsByPassenger,
+  };
 }
 
 /**
@@ -296,6 +357,25 @@ export async function publishRide(input: Omit<Ride, 'id' | 'createdAt' | 'update
     updatedAt: now,
   };
 
+  // Prevent the same driver from accidentally publishing overlapping rides (even on a 2nd vehicle)
+  const existingDriverRides = await getDriverRides(input.driverId);
+  const OVERLAP_WINDOW_MS = 2 * 60 * 60 * 1000;
+  const newStart = input.departureTime;
+  const newEnd =
+    input.estimatedArrivalTime ?? input.departureTime + Math.max(estimatedDurationMin ?? 60, 60) * 60 * 1000;
+  const overlapping = existingDriverRides.find((r) => {
+    if (r.status !== 'active' && r.status !== 'full' && r.status !== 'in_progress') return false;
+    const otherStart = r.departureTime;
+    const otherEnd =
+      r.estimatedArrivalTime ?? r.departureTime + Math.max(r.estimatedDurationMin ?? 60, 60) * 60 * 1000;
+    return newStart < otherEnd + OVERLAP_WINDOW_MS && newEnd > otherStart - OVERLAP_WINDOW_MS;
+  });
+  if (overlapping) {
+    throw new Error(
+      `You already have an active ride (${overlapping.origin.city} → ${overlapping.destination.city}) around this time. Complete or cancel it first.`
+    );
+  }
+
   // Atomically publish ride and lock vehicle.activeRideId (blocks double-publishing & deletion)
   await runTransaction(firestore, async (tx) => {
     const vehicleSnap = await tx.get(vehicleRef);
@@ -369,7 +449,11 @@ export async function getBookingById(bookingId: string): Promise<Booking | null>
   return snapshot.exists() ? (snapshot.data() as Booking) : null;
 }
 
-export async function getRideBookings(rideId: string, driverId?: string): Promise<Booking[]> {
+export async function getRideBookings(
+  rideId: string,
+  driverId?: string,
+  options?: { includeClosed?: boolean }
+): Promise<Booking[]> {
   if (!db) return [];
   const constraints: QueryConstraint[] = [where('rideId', '==', rideId)];
   if (driverId) {
@@ -377,9 +461,11 @@ export async function getRideBookings(rideId: string, driverId?: string): Promis
   }
   try {
     const snapshot = await getDocs(query(collection(db, BOOKINGS_COLLECTION), ...constraints));
-    return snapshot.docs
-      .map((item) => item.data() as Booking)
-      .filter((b) => b.status === 'confirmed' || b.status === 'pending');
+    const all = snapshot.docs.map((item) => item.data() as Booking);
+    if (options?.includeClosed) {
+      return all.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+    }
+    return all.filter((b) => b.status === 'confirmed' || b.status === 'pending');
   } catch (error) {
     // Non-drivers cannot read private bookings (OTP privacy); Phase 4 switches roster reads to coTravellers
     const code = (error as { code?: string })?.code;
@@ -867,8 +953,11 @@ export async function cancelPublishedRide(rideId: string, reason?: string): Prom
     })
   );
 
-  // Auto-close linked ride chats (rule-safe participantId query)
+  // Auto-close linked ride chats & live trip tracking links
   closeRideConversations(rideId, auth?.currentUser?.uid).catch(() => {});
+  if (auth?.currentUser?.uid) {
+    stopRideLiveShares(rideId, auth.currentUser.uid, 'cancelled').catch(() => {});
+  }
 }
 
 export async function completePublishedRide(rideId: string): Promise<void> {
@@ -896,6 +985,7 @@ export async function completePublishedRide(rideId: string): Promise<void> {
   }
 
   if (rideData?.driverId) {
+    stopRideLiveShares(rideId, rideData.driverId, 'ended').catch(() => {});
     try {
       await updateDoc(doc(firestore, USERS_COLLECTION, rideData.driverId), {
         totalRidesCompleted: increment(1),

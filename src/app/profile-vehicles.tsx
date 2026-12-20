@@ -2,7 +2,6 @@ import { MaterialIcons } from '@expo/vector-icons';
 import { router, useFocusEffect } from 'expo-router';
 import React, { useCallback, useState } from 'react';
 import {
-  ActivityIndicator,
   Alert,
   Image,
   Pressable,
@@ -13,23 +12,31 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { ErrorStateCard } from '@/components/ui/ErrorStateCard';
+import { GoTogetherLoader, SkeletonCardList } from '@/components/ui/GoTogetherLoader';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { FontFamily, Palette, Radius, Shadow, Spacing } from '@/constants/theme';
 import { useAuth } from '@/providers/AuthProvider';
 import { deleteVehicle, getUserVehicles } from '@/services/users';
 import { Vehicle } from '@/types/models';
+import { getFriendlyErrorMessage, logError } from '@/utils/errors';
 
 export default function ProfileVehiclesScreen() {
   const { user } = useAuth();
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [isLoading, setIsLoading] = useState(Boolean(user));
+  const [loadError, setLoadError] = useState<unknown>(null);
 
   const loadVehicles = useCallback(async () => {
     if (!user) return;
     try {
       const list = await getUserVehicles(user.uid);
       setVehicles(list);
+      setLoadError(null);
+    } catch (err) {
+      logError('ProfileVehicles.load', err);
+      setLoadError(err);
     } finally {
       setIsLoading(false);
     }
@@ -62,7 +69,10 @@ export default function ProfileVehiclesScreen() {
               await deleteVehicle(vehicle.id);
               await loadVehicles();
             } catch (err) {
-              Alert.alert('Error', err instanceof Error ? err.message : 'Unable to remove vehicle.');
+              Alert.alert(
+                'Could not remove vehicle',
+                getFriendlyErrorMessage(err, 'Unable to remove vehicle.')
+              );
             }
           },
         },
@@ -79,9 +89,19 @@ export default function ProfileVehiclesScreen() {
 
       <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
         {isLoading ? (
-          <View style={[styles.emptyCard, Shadow.card]}>
-            <ActivityIndicator size="large" color={Palette.primary} />
+          <View style={{ gap: Spacing.md }}>
+            <GoTogetherLoader variant="inline" label="Loading your garage..." />
+            <SkeletonCardList count={2} />
           </View>
+        ) : loadError ? (
+          <ErrorStateCard
+            error={loadError}
+            onRetry={() => {
+              setIsLoading(true);
+              setLoadError(null);
+              loadVehicles();
+            }}
+          />
         ) : vehicles.length === 0 ? (
           <View style={[styles.emptyCard, Shadow.card]}>
             <View style={styles.emptyIcon}>
@@ -97,7 +117,12 @@ export default function ProfileVehiclesScreen() {
             const isBike = vehicle.type === 'bike';
             const isLocked = Boolean(vehicle.activeRideId);
             return (
-              <View key={vehicle.id} style={[styles.card, Shadow.card]}>
+              <Pressable
+                key={vehicle.id}
+                onPress={() =>
+                  router.push({ pathname: '/add-vehicle', params: { vehicleId: vehicle.id } })
+                }
+                style={({ pressed }) => [styles.card, Shadow.card, pressed && styles.cardPressed]}>
                 <Image
                   source={
                     vehicle.photoURL
@@ -133,17 +158,27 @@ export default function ProfileVehiclesScreen() {
                     {vehicle.year ? ` • ${vehicle.year}` : ''}
                   </Text>
                 </View>
-                <Pressable
-                  onPress={() => handleDelete(vehicle)}
-                  accessibilityLabel="Remove vehicle"
-                  style={[styles.delBtn, isLocked && styles.delBtnDisabled]}>
-                  <MaterialIcons
-                    name={isLocked ? 'lock' : 'delete-outline'}
-                    size={20}
-                    color={isLocked ? Palette.onSurfaceVariant : Palette.error}
-                  />
-                </Pressable>
-              </View>
+                <View style={styles.actionsCol}>
+                  <Pressable
+                    onPress={() =>
+                      router.push({ pathname: '/add-vehicle', params: { vehicleId: vehicle.id } })
+                    }
+                    accessibilityLabel="Edit vehicle"
+                    style={styles.editBtn}>
+                    <MaterialIcons name="edit" size={18} color={Palette.primary} />
+                  </Pressable>
+                  <Pressable
+                    onPress={() => handleDelete(vehicle)}
+                    accessibilityLabel="Remove vehicle"
+                    style={[styles.delBtn, isLocked && styles.delBtnDisabled]}>
+                    <MaterialIcons
+                      name={isLocked ? 'lock' : 'delete-outline'}
+                      size={18}
+                      color={isLocked ? Palette.onSurfaceVariant : Palette.error}
+                    />
+                  </Pressable>
+                </View>
+              </Pressable>
             );
           })
         )}
@@ -174,6 +209,22 @@ const styles = StyleSheet.create({
     borderColor: Palette.outlineVariant,
     padding: Spacing.md,
   },
+  cardPressed: {
+    borderColor: Palette.primary,
+  },
+  actionsCol: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  editBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: Palette.primaryContainer,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   img: { width: 76, height: 60, borderRadius: Radius.sm, borderWidth: 1, borderColor: Palette.outlineVariant },
   name: { fontFamily: FontFamily.semiBold, fontSize: 15, color: Palette.onSurface },
   tagRow: { flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' },
@@ -186,8 +237,8 @@ const styles = StyleSheet.create({
   plate: { fontFamily: FontFamily.monoSemiBold, fontSize: 12, color: Palette.onSurfaceVariant },
   sub: { fontFamily: FontFamily.regular, fontSize: 12, color: Palette.onSurfaceVariant },
   delBtn: {
-    width: 38,
-    height: 38,
+    width: 36,
+    height: 36,
     borderRadius: 19,
     backgroundColor: Palette.errorContainer,
     alignItems: 'center',

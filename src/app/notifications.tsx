@@ -3,25 +3,43 @@ import { formatDistanceToNow } from 'date-fns';
 import { Href, router } from 'expo-router';
 import React, { useEffect, useState } from 'react';
 import {
-  ActivityIndicator,
   Alert,
   Pressable,
-  ScrollView,
   StyleSheet,
   Text,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { ErrorStateCard } from '@/components/ui/ErrorStateCard';
+import { GoTogetherLoader, SkeletonCardList } from '@/components/ui/GoTogetherLoader';
+import { IosScrollView } from '@/components/ui/IosScrollView';
+import { PeekPreviewModal } from '@/components/ui/PeekPreviewModal';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { FontFamily, Palette, Radius, Shadow, Spacing } from '@/constants/theme';
 import { useAuth } from '@/providers/AuthProvider';
 import {
+  clearAllNotifications,
+  deleteNotification,
   markAllNotificationsRead,
   markNotificationRead,
+  shouldShowNotification,
   subscribeToNotifications,
 } from '@/services/notifications';
 import type { AppNotification } from '@/types/models';
+import { getFriendlyErrorMessage, logError } from '@/utils/errors';
+import { hapticLight, hapticMedium } from '@/utils/haptics';
+
+function formatCompactTime(ts: number): string {
+  const diffMin = Math.floor((Date.now() - ts) / 60_000);
+  if (diffMin < 1) return 'Now';
+  if (diffMin < 60) return `${diffMin}m`;
+  const diffHr = Math.floor(diffMin / 60);
+  if (diffHr < 24) return `${diffHr}h`;
+  const diffDay = Math.floor(diffHr / 24);
+  if (diffDay < 7) return `${diffDay}d`;
+  return formatDistanceToNow(new Date(ts), { addSuffix: false });
+}
 
 function getVisuals(type: string, category: AppNotification['category']) {
   if (type === 'ride_cancelled' || type === 'booking_cancelled' || type === 'booking_rejected') {
@@ -67,11 +85,16 @@ function getVisuals(type: string, category: AppNotification['category']) {
 }
 
 export default function NotificationsScreen() {
-  const { user } = useAuth();
+  const { user, profile } = useAuth();
   const [items, setItems] = useState<AppNotification[]>([]);
   const [filter, setFilter] = useState<'all' | 'trips' | 'alerts'>('all');
   const [isLoading, setIsLoading] = useState(Boolean(user));
   const [markingAll, setMarkingAll] = useState(false);
+  const [clearingAll, setClearingAll] = useState(false);
+  const [deletingIds, setDeletingIds] = useState<Record<string, boolean>>({});
+  const [peekItem, setPeekItem] = useState<AppNotification | null>(null);
+  const [loadError, setLoadError] = useState<unknown>(null);
+  const [retryTick, setRetryTick] = useState(0);
 
   useEffect(() => {
     if (!user) return;
@@ -79,16 +102,21 @@ export default function NotificationsScreen() {
       user.uid,
       (list) => {
         setItems(list);
+        setLoadError(null);
         setIsLoading(false);
       },
-      () => {
+      (err) => {
+        logError('Notifications.subscribe', err);
+        setLoadError(err);
         setIsLoading(false);
       }
     );
     return unsub;
-  }, [user]);
+  }, [user, retryTick]);
 
-  const unreadCount = items.filter((n) => !n.isRead).length;
+  const allowedItems = items.filter((n) => shouldShowNotification(n, profile?.appSettings));
+  const mutedCount = items.length - allowedItems.length;
+  const unreadCount = allowedItems.filter((n) => !n.isRead).length;
 
   const handleMarkAllRead = async () => {
     if (!user || unreadCount === 0 || markingAll) return;
@@ -100,6 +128,58 @@ export default function NotificationsScreen() {
     } finally {
       setMarkingAll(false);
     }
+  };
+
+  const handleDeleteNotification = async (item: AppNotification) => {
+    if (deletingIds[item.id]) return;
+    hapticLight();
+    setDeletingIds((prev) => ({ ...prev, [item.id]: true }));
+    setItems((prev) => prev.filter((n) => n.id !== item.id));
+    try {
+      await deleteNotification(item.id);
+    } catch (err) {
+      // Restore item if Firestore delete fails
+      setItems((prev) => [item, ...prev].sort((a, b) => b.createdAt - a.createdAt));
+      Alert.alert(
+        'Could not delete',
+        getFriendlyErrorMessage(err, 'Unable to delete this notification.')
+      );
+    } finally {
+      setDeletingIds((prev) => {
+        const next = { ...prev };
+        delete next[item.id];
+        return next;
+      });
+    }
+  };
+
+  const handleClearAll = () => {
+    if (!user || items.length === 0 || clearingAll) return;
+    Alert.alert(
+      'Clear all notifications?',
+      'This only removes alerts from your Notifications list. Your rides, bookings, and chats will not be affected.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Clear All',
+          style: 'destructive',
+          onPress: async () => {
+            setClearingAll(true);
+            try {
+              await clearAllNotifications(user.uid);
+              setItems([]);
+            } catch (err) {
+              Alert.alert(
+                'Could not clear',
+                err instanceof Error ? err.message : 'Please try again.'
+              );
+            } finally {
+              setClearingAll(false);
+            }
+          },
+        },
+      ]
+    );
   };
 
   const handleOpenNotification = async (item: AppNotification) => {
@@ -116,10 +196,10 @@ export default function NotificationsScreen() {
 
   const visibleItems =
     filter === 'all'
-      ? items
+      ? allowedItems
       : filter === 'trips'
-        ? items.filter((item) => item.category === 'trips' || item.category === 'reviews')
-        : items.filter((item) => item.category === 'alerts' || item.category === 'chat');
+        ? allowedItems.filter((item) => item.category === 'trips' || item.category === 'reviews')
+        : allowedItems.filter((item) => item.category === 'alerts' || item.category === 'chat');
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
@@ -159,10 +239,36 @@ export default function NotificationsScreen() {
               );
             })}
           </View>
+          {items.length > 0 ? (
+            <View style={styles.actionBar}>
+              <Text style={styles.actionHint}>Hold any alert to preview • Delete is inbox-only</Text>
+              <Pressable
+                disabled={clearingAll}
+                onPress={handleClearAll}
+                style={styles.clearAllBtn}>
+                <MaterialIcons name="delete-sweep" size={14} color={Palette.error} />
+                <Text style={styles.clearAllText}>
+                  {clearingAll ? 'Clearing...' : 'Clear all'}
+                </Text>
+              </Pressable>
+            </View>
+          ) : null}
         </View>
       ) : null}
 
-      <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+      <IosScrollView contentContainerStyle={styles.scrollContent}>
+        {user && mutedCount > 0 ? (
+          <Pressable
+            onPress={() => router.push('/settings')}
+            style={styles.mutedBanner}>
+            <MaterialIcons name="notifications-off" size={16} color={Palette.onSurfaceVariant} />
+            <Text style={styles.mutedText}>
+              {mutedCount} {mutedCount === 1 ? 'alert' : 'alerts'} hidden by your Settings
+            </Text>
+            <Text style={styles.mutedLink}>Manage</Text>
+          </Pressable>
+        ) : null}
+
         {!user ? (
           <View style={[styles.emptyCard, Shadow.card]}>
             <View style={styles.emptyIcon}>
@@ -174,9 +280,23 @@ export default function NotificationsScreen() {
             </Text>
           </View>
         ) : isLoading ? (
-          <View style={[styles.emptyCard, Shadow.card]}>
-            <ActivityIndicator size="large" color={Palette.primary} />
+          <View style={{ gap: Spacing.md }}>
+            <GoTogetherLoader
+              variant="inline"
+              icon="route"
+              label="Checking updates..."
+            />
+            <SkeletonCardList count={4} />
           </View>
+        ) : loadError ? (
+          <ErrorStateCard
+            error={loadError}
+            onRetry={() => {
+              setIsLoading(true);
+              setLoadError(null);
+              setRetryTick((t) => t + 1);
+            }}
+          />
         ) : visibleItems.length === 0 ? (
           <View style={[styles.emptyCard, Shadow.card]}>
             <View style={styles.emptyIcon}>
@@ -194,29 +314,96 @@ export default function NotificationsScreen() {
               <Pressable
                 key={item.id}
                 onPress={() => handleOpenNotification(item)}
-                style={[styles.itemCard, Shadow.card, !item.isRead && styles.itemCardUnread]}>
+                delayLongPress={300}
+                onLongPress={() => {
+                  hapticMedium();
+                  setPeekItem(item);
+                }}
+                style={[styles.itemCard, !item.isRead ? styles.itemCardUnread : Shadow.card]}>
                 <View style={[styles.itemIcon, { backgroundColor: visual.bg }]}>
                   <MaterialIcons name={visual.icon} size={20} color={visual.color} />
                 </View>
                 <View style={styles.itemBody}>
                   <View style={styles.rowBetween}>
-                    <View style={styles.titleRow}>
-                      {!item.isRead ? <View style={styles.unreadDot} /> : null}
-                      <Text style={styles.itemTitle} numberOfLines={1}>
-                        {item.title}
-                      </Text>
-                    </View>
-                    <Text style={styles.timeText}>
-                      {formatDistanceToNow(new Date(item.createdAt), { addSuffix: true })}
+                    <Text
+                      style={[styles.itemTitle, !item.isRead && styles.itemTitleUnread]}
+                      numberOfLines={2}>
+                      {item.title}
                     </Text>
+                    <View style={styles.timeMeta}>
+                      <Text style={styles.timeText}>{formatCompactTime(item.createdAt)}</Text>
+                      {!item.isRead ? <View style={styles.unreadDot} /> : null}
+                    </View>
                   </View>
-                  <Text style={styles.itemDesc}>{item.body}</Text>
+                  <View style={styles.bodyBottomRow}>
+                    <Text style={[styles.itemDesc, styles.descFlex]} numberOfLines={2}>
+                      {item.body}
+                    </Text>
+                    <Pressable
+                      hitSlop={8}
+                      accessibilityLabel="Delete notification"
+                      onPress={(e) => {
+                        e.stopPropagation();
+                        handleDeleteNotification(item);
+                      }}
+                      style={styles.deleteIconBtn}>
+                      <MaterialIcons
+                        name="delete-outline"
+                        size={18}
+                        color={Palette.onSurfaceVariant}
+                      />
+                    </Pressable>
+                  </View>
                 </View>
               </Pressable>
             );
           })
         )}
-      </ScrollView>
+      </IosScrollView>
+
+      <PeekPreviewModal
+        visible={Boolean(peekItem)}
+        onClose={() => setPeekItem(null)}
+        actions={
+          peekItem
+            ? [
+                ...(peekItem.targetRoute
+                  ? [
+                      {
+                        label: 'Open Details',
+                        icon: 'open-in-new' as const,
+                        onPress: () => handleOpenNotification(peekItem),
+                      },
+                    ]
+                  : []),
+                ...(!peekItem.isRead
+                  ? [
+                      {
+                        label: 'Mark as Read',
+                        icon: 'done-all' as const,
+                        onPress: () => {
+                          markNotificationRead(peekItem.id).catch(() => {});
+                        },
+                      },
+                    ]
+                  : []),
+                {
+                  label: 'Delete Notification',
+                  icon: 'delete-outline' as const,
+                  destructive: true,
+                  onPress: () => handleDeleteNotification(peekItem),
+                },
+              ]
+            : []
+        }>
+        {peekItem ? (
+          <View style={styles.peekBody}>
+            <Text style={styles.peekTitle}>{peekItem.title}</Text>
+            <Text style={styles.peekDesc}>{peekItem.body}</Text>
+            <Text style={styles.timeText}>{formatCompactTime(peekItem.createdAt)} ago</Text>
+          </View>
+        ) : null}
+      </PeekPreviewModal>
     </SafeAreaView>
   );
 }
@@ -230,7 +417,70 @@ const styles = StyleSheet.create({
     backgroundColor: Palette.primaryContainer,
   },
   markAllText: { fontFamily: FontFamily.semiBold, fontSize: 11, color: Palette.onPrimaryContainer },
-  tabsWrap: { paddingHorizontal: Spacing.pageX, paddingTop: Spacing.md },
+  tabsWrap: { paddingHorizontal: Spacing.pageX, paddingTop: Spacing.md, gap: Spacing.xs },
+  actionBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 2,
+    gap: Spacing.sm,
+  },
+  actionHint: {
+    flex: 1,
+    fontFamily: FontFamily.regular,
+    fontSize: 11,
+    color: Palette.onSurfaceVariant,
+  },
+  clearAllBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: Spacing.sm,
+    paddingVertical: 4,
+    borderRadius: Radius.full,
+    backgroundColor: Palette.errorContainer,
+  },
+  clearAllText: {
+    fontFamily: FontFamily.semiBold,
+    fontSize: 11,
+    color: Palette.error,
+  },
+  bodyBottomRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    justifyContent: 'space-between',
+    gap: Spacing.sm,
+  },
+  descFlex: { flex: 1 },
+  deleteIconBtn: {
+    padding: 4,
+    borderRadius: Radius.full,
+  },
+  peekBody: { gap: Spacing.xs },
+  peekTitle: { fontFamily: FontFamily.bold, fontSize: 16, color: Palette.onSurface },
+  peekDesc: { fontFamily: FontFamily.regular, fontSize: 14, lineHeight: 20, color: Palette.onSurfaceVariant },
+  mutedBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.xs,
+    paddingHorizontal: Spacing.md,
+    paddingVertical: Spacing.sm,
+    borderRadius: Radius.md,
+    backgroundColor: Palette.surfaceMuted,
+    borderWidth: 1,
+    borderColor: Palette.outlineVariant,
+  },
+  mutedText: {
+    flex: 1,
+    fontFamily: FontFamily.regular,
+    fontSize: 12,
+    color: Palette.onSurfaceVariant,
+  },
+  mutedLink: {
+    fontFamily: FontFamily.semiBold,
+    fontSize: 12,
+    color: Palette.primary,
+  },
   tabsBar: {
     flexDirection: 'row',
     padding: 4,
@@ -246,26 +496,31 @@ const styles = StyleSheet.create({
   scrollContent: { paddingHorizontal: Spacing.pageX, paddingVertical: Spacing.lg, gap: Spacing.md },
   itemCard: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     gap: Spacing.md,
     backgroundColor: Palette.surfaceCard,
     borderRadius: Radius.lg,
     borderWidth: 1,
     borderColor: Palette.outlineVariant,
     padding: Spacing.md,
+    overflow: 'hidden',
   },
   itemCardUnread: {
-    borderColor: Palette.primary,
-    backgroundColor: Palette.primaryContainer + '33',
+    backgroundColor: '#EDF7F6',
+    borderColor: Palette.outlineVariant,
+    borderLeftWidth: 4,
+    borderLeftColor: Palette.primary,
+    elevation: 0,
   },
-  itemIcon: { width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center' },
-  itemBody: { flex: 1, gap: 2, minWidth: 0 },
-  rowBetween: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: Spacing.xs },
-  titleRow: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 6, minWidth: 0 },
-  unreadDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: Palette.primary },
-  itemTitle: { flexShrink: 1, fontFamily: FontFamily.semiBold, fontSize: 14, color: Palette.onSurface },
-  timeText: { fontFamily: FontFamily.regular, fontSize: 11, color: Palette.onSurfaceVariant },
-  itemDesc: { fontFamily: FontFamily.regular, fontSize: 12, color: Palette.onSurfaceVariant },
+  itemIcon: { width: 42, height: 42, borderRadius: 21, alignItems: 'center', justifyContent: 'center', flexShrink: 0 },
+  itemBody: { flex: 1, gap: 4, minWidth: 0 },
+  rowBetween: { flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between', gap: Spacing.sm },
+  timeMeta: { flexDirection: 'row', alignItems: 'center', gap: 5, flexShrink: 0, paddingTop: 2 },
+  unreadDot: { width: 7, height: 7, borderRadius: 3.5, backgroundColor: Palette.primary },
+  itemTitle: { flex: 1, minWidth: 0, fontFamily: FontFamily.semiBold, fontSize: 14, lineHeight: 19, color: Palette.onSurface },
+  itemTitleUnread: { fontFamily: FontFamily.bold },
+  timeText: { fontFamily: FontFamily.semiBold, fontSize: 11, color: Palette.onSurfaceVariant },
+  itemDesc: { fontFamily: FontFamily.regular, fontSize: 12, lineHeight: 17, color: Palette.onSurfaceVariant },
   emptyCard: {
     backgroundColor: Palette.surfaceCard,
     borderRadius: Radius.xl,

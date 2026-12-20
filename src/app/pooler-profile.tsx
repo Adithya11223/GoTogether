@@ -2,21 +2,18 @@ import { MaterialIcons } from '@expo/vector-icons';
 import { formatDistanceToNow } from 'date-fns';
 import { useLocalSearchParams } from 'expo-router';
 import React, { useEffect, useState } from 'react';
-import { ActivityIndicator, Image, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { Avatar } from '@/components/ui/Avatar';
+import { ErrorStateCard } from '@/components/ui/ErrorStateCard';
+import { GoTogetherLoader } from '@/components/ui/GoTogetherLoader';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { FontFamily, Palette, Radius, Shadow, Spacing } from '@/constants/theme';
 import { getUserReviews } from '@/services/reviews';
 import { getUserProfile, getUserVehicles } from '@/services/users';
 import { Review, UserProfile, Vehicle } from '@/types/models';
-
-function getInitials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return 'GT';
-  if (parts.length === 1) return parts[0][0].toUpperCase();
-  return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
-}
+import { logError } from '@/utils/errors';
 
 export default function PoolerProfileScreen() {
   const { uid } = useLocalSearchParams<{ uid?: string }>();
@@ -24,6 +21,8 @@ export default function PoolerProfileScreen() {
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [reviews, setReviews] = useState<Review[]>([]);
   const [isLoading, setIsLoading] = useState(Boolean(uid));
+  const [loadError, setLoadError] = useState<unknown>(null);
+  const [retryTick, setRetryTick] = useState(0);
 
   useEffect(() => {
     if (!uid) return;
@@ -39,7 +38,11 @@ export default function PoolerProfileScreen() {
           setProfile(p);
           setVehicles(v);
           setReviews(r);
+          setLoadError(null);
         }
+      } catch (err) {
+        logError('PoolerProfile.load', err);
+        if (mounted) setLoadError(err);
       } finally {
         if (mounted) setIsLoading(false);
       }
@@ -47,14 +50,33 @@ export default function PoolerProfileScreen() {
     return () => {
       mounted = false;
     };
-  }, [uid]);
+  }, [uid, retryTick]);
 
   if (isLoading) {
     return (
       <SafeAreaView style={styles.safeArea}>
         <ScreenHeader title="Pooler Profile" />
-        <View style={styles.center}>
-          <ActivityIndicator size="large" color={Palette.primary} />
+        <GoTogetherLoader
+          label="Loading pooler profile..."
+          sublabel="Fetching rating, vehicles & reviews"
+        />
+      </SafeAreaView>
+    );
+  }
+
+  if (loadError) {
+    return (
+      <SafeAreaView style={styles.safeArea}>
+        <ScreenHeader title="Pooler Profile" />
+        <View style={{ padding: Spacing.pageX, flex: 1, justifyContent: 'center' }}>
+          <ErrorStateCard
+            error={loadError}
+            onRetry={() => {
+              setIsLoading(true);
+              setLoadError(null);
+              setRetryTick((t) => t + 1);
+            }}
+          />
         </View>
       </SafeAreaView>
     );
@@ -77,13 +99,12 @@ export default function PoolerProfileScreen() {
 
       <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
         <View style={[styles.heroCard, Shadow.card]}>
-          {profile.photoURL ? (
-            <Image source={{ uri: profile.photoURL }} style={styles.avatar} />
-          ) : (
-            <View style={[styles.avatar, styles.avatarFallback]}>
-              <Text style={styles.avatarText}>{getInitials(profile.fullName)}</Text>
-            </View>
-          )}
+          <Avatar
+            uid={profile.uid}
+            uri={profile.photoURL}
+            name={profile.fullName}
+            size={84}
+          />
           <View style={styles.nameRow}>
             <Text style={styles.name}>{profile.fullName}</Text>
             {profile.isVerified ? (
