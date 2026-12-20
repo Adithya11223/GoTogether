@@ -32,7 +32,7 @@ export async function logSosAlert(params: {
   const ref = doc(collection(firestore, SOS_ALERTS_COLLECTION));
   const mapUrl =
     parsed.data.latitude !== undefined && parsed.data.longitude !== undefined
-      ? `https://www.openstreetmap.org/?mlat=${parsed.data.latitude}&mlon=${parsed.data.longitude}#map=16/${parsed.data.latitude}/${parsed.data.longitude}`
+      ? `https://www.google.com/maps/search/?api=1&query=${parsed.data.latitude.toFixed(6)},${parsed.data.longitude.toFixed(6)}`
       : undefined;
 
   const alert: SosAlert = {

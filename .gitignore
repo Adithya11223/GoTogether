@@ -30,9 +30,14 @@ yarn-error.*
 .DS_Store
 *.pem
 
-# local env files
+# local env files & secrets
 .env
 .env*.local
+supabase/.env*
+*-firebase-adminsdk-*.json
+*service-account*.json
+*serviceAccount*.json
+credentials.json
 
 # typescript
 *.tsbuildinfo

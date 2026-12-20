@@ -15,23 +15,14 @@ import { db, requireDb } from '@/config/firebase';
 import { ensurePermission } from '@/services/permissions';
 import type { LiveTripShare, Ride } from '@/types/models';
 import { stripUndefined } from '@/utils/firestore';
+import { secureRandomToken } from '@/utils/crypto';
 
 const LIVE_TRIPS_COLLECTION = 'liveTrips';
 const DEFAULT_TTL_MS = 12 * 60 * 60 * 1000; // 12 hours max safety expiry
 
 function generateShareToken(): string {
   const alphabet = 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
-  const length = 24;
-  if (typeof globalThis.crypto?.getRandomValues === 'function') {
-    const arr = new Uint8Array(length);
-    globalThis.crypto.getRandomValues(arr);
-    return Array.from(arr, (n) => alphabet[n % alphabet.length]).join('');
-  }
-  let out = '';
-  for (let i = 0; i < length; i++) {
-    out += alphabet[Math.floor(Math.random() * alphabet.length)];
-  }
-  return out;
+  return secureRandomToken(24, alphabet);
 }
 
 export function buildLiveTrackUrl(token: string): string {
@@ -45,9 +36,12 @@ export function buildLiveTrackUrl(token: string): string {
   return `gotogether://track/${token}`;
 }
 
-export function buildOsmPinUrl(latitude: number, longitude: number): string {
-  return `https://www.openstreetmap.org/?mlat=${latitude.toFixed(6)}&mlon=${longitude.toFixed(6)}#map=15/${latitude.toFixed(6)}/${longitude.toFixed(6)}`;
+export function buildGoogleMapsPinUrl(latitude: number, longitude: number): string {
+  return `https://www.google.com/maps/search/?api=1&query=${latitude.toFixed(6)},${longitude.toFixed(6)}`;
 }
+
+/** @deprecated Use `buildGoogleMapsPinUrl` — now returns a free Google Maps app pin link. */
+export const buildOsmPinUrl = buildGoogleMapsPinUrl;
 
 /**
  * Fetches an active share token owned by this user for the given ride (if one already exists).
@@ -227,12 +221,12 @@ export function subscribeToLiveTrip(
  */
 export async function shareLiveTripLink(share: LiveTripShare): Promise<void> {
   const trackUrl = buildLiveTrackUrl(share.token);
-  const osmUrl = buildOsmPinUrl(share.latitude, share.longitude);
+  const mapsUrl = buildGoogleMapsPinUrl(share.latitude, share.longitude);
   const message = [
     `I'm travelling on GoTogether: ${share.originCity} → ${share.destinationCity}`,
     `Vehicle: ${share.vehicleLabel} (${share.plateNumber}) • Host: ${share.driverName}`,
     `Live tracking link: ${trackUrl}`,
-    `Current map pin: ${osmUrl}`,
+    `Open in Google Maps: ${mapsUrl}`,
   ].join('\n');
 
   await Share.share({ message });

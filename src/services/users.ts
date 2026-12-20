@@ -14,6 +14,7 @@ import {
 import { auth, db, requireDb } from '@/config/firebase';
 import { PrivateUserAccount, TravelRole, UserProfile, Vehicle } from '@/types/models';
 import { stripUndefined } from '@/utils/firestore';
+import { secureRandomToken } from '@/utils/crypto';
 
 const USERS_COLLECTION = 'users';
 const PRIVATE_SUBCOLLECTION = 'private';
@@ -57,11 +58,7 @@ export function generatePrivateId(seed?: string): string {
     }
     return `GT-${code}`;
   }
-  let code = '';
-  for (let i = 0; i < 6; i++) {
-    code += alphabet[Math.floor(Math.random() * alphabet.length)];
-  }
-  return `GT-${code}`;
+  return `GT-${secureRandomToken(6, alphabet)}`;
 }
 
 function getPrivateAccountRef(firestore: ReturnType<typeof requireDb>, uid: string) {

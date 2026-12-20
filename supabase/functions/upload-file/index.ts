@@ -30,11 +30,49 @@ const CORS_HEADERS: Record<string, string> = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 
+function verifyMagicBytes(bytes: Uint8Array, mime: string): boolean {
+  if (bytes.byteLength < 12) return false;
+  if (mime === "image/jpeg") {
+    return bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+  }
+  if (mime === "image/png") {
+    return (
+      bytes[0] === 0x89 &&
+      bytes[1] === 0x50 &&
+      bytes[2] === 0x4e &&
+      bytes[3] === 0x47
+    );
+  }
+  if (mime === "image/webp") {
+    return (
+      bytes[0] === 0x52 &&
+      bytes[1] === 0x49 &&
+      bytes[2] === 0x46 &&
+      bytes[3] === 0x46 &&
+      bytes[8] === 0x57 &&
+      bytes[9] === 0x45 &&
+      bytes[10] === 0x42 &&
+      bytes[11] === 0x50
+    );
+  }
+  if (mime === "application/pdf") {
+    return (
+      bytes[0] === 0x25 &&
+      bytes[1] === 0x50 &&
+      bytes[2] === 0x44 &&
+      bytes[3] === 0x46
+    );
+  }
+  return false;
+}
+
 function jsonResponse(body: Record<string, unknown>, status = 200) {
   return new Response(JSON.stringify(body), {
     status,
     headers: {
       ...CORS_HEADERS,
+      "X-Content-Type-Options": "nosniff",
+      "Cache-Control": "no-store",
       "Content-Type": "application/json",
     },
   });
@@ -173,6 +211,10 @@ Deno.serve(async (req: Request) => {
     });
 
     const normalizedMime = mime === "image/jpg" ? "image/jpeg" : mime;
+    if (!verifyMagicBytes(bytes, normalizedMime)) {
+      return jsonResponse({ error: "File contents do not match the declared file type." }, 400);
+    }
+
     const { error: uploadError } = await supabase.storage.from(bucket).upload(path, bytes, {
       contentType: normalizedMime,
       upsert: false,

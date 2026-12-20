@@ -1,6 +1,8 @@
 import Constants, { ExecutionEnvironment } from 'expo-constants';
 import * as Notifications from 'expo-notifications';
 import {
+  AndroidAudioContentType,
+  AndroidAudioUsage,
   AndroidImportance,
   AndroidNotificationVisibility,
 } from 'expo-notifications';
@@ -14,14 +16,19 @@ const SUPABASE_URL = (process.env.EXPO_PUBLIC_SUPABASE_URL?.trim() || '').replac
 const SUPABASE_PUBLISHABLE_KEY =
   process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim() || '';
 
+export const CALL_CATEGORY_ID = 'incoming_call';
+export const CALL_ACTION_ANSWER = 'answer';
+export const CALL_ACTION_DECLINE = 'decline';
+
 let handlerConfigured = false;
 let channelsReady = false;
+let categoriesReady = false;
 
 export const isExpoGoAndroid =
   Platform.OS === 'android' && Constants.executionEnvironment === ExecutionEnvironment.StoreClient;
 
 export function getChannelForNotification(category: AppNotification['category'], type: string): string {
-  if (type === 'incoming_call') return 'calls';
+  if (type === 'incoming_call') return 'calls_ring';
   if (category === 'chat') return 'chat';
   return 'trips';
 }
@@ -45,6 +52,31 @@ export async function setupPushNotifications(): Promise<void> {
     });
   }
 
+  if (!categoriesReady) {
+    categoriesReady = true;
+    try {
+      await Notifications.setNotificationCategoryAsync(CALL_CATEGORY_ID, [
+        {
+          identifier: CALL_ACTION_ANSWER,
+          buttonTitle: 'Answer',
+          options: {
+            opensAppToForeground: true,
+          },
+        },
+        {
+          identifier: CALL_ACTION_DECLINE,
+          buttonTitle: 'Decline',
+          options: {
+            isDestructive: true,
+            opensAppToForeground: false,
+          },
+        },
+      ]);
+    } catch {
+      // Ignore if category registration is unsupported
+    }
+  }
+
   if (Platform.OS === 'android' && !channelsReady) {
     channelsReady = true;
     try {
@@ -66,12 +98,25 @@ export async function setupPushNotifications(): Promise<void> {
           sound: 'default',
         }),
         Notifications.setNotificationChannelAsync('calls', {
-          name: 'Private ID Calls',
+          name: 'Private ID Calls (Legacy)',
           importance: AndroidImportance.MAX,
           vibrationPattern: [0, 600, 400, 600],
           lightColor: '#10B981',
           lockscreenVisibility: AndroidNotificationVisibility.PUBLIC,
           sound: 'default',
+        }),
+        Notifications.setNotificationChannelAsync('calls_ring', {
+          name: 'Incoming Private ID Calls',
+          importance: AndroidImportance.MAX,
+          vibrationPattern: [0, 750, 500, 750, 500, 750, 500, 750],
+          lightColor: '#10B981',
+          lockscreenVisibility: AndroidNotificationVisibility.PUBLIC,
+          sound: 'incoming_ringtone.wav',
+          bypassDnd: true,
+          audioAttributes: {
+            usage: AndroidAudioUsage.NOTIFICATION_RINGTONE,
+            contentType: AndroidAudioContentType.SONIFICATION,
+          },
         }),
       ]);
     } catch {
@@ -150,11 +195,14 @@ export async function showLocalBannerNotification(item: AppNotification): Promis
     if (perms.status !== 'granted') return;
 
     const channelId = getChannelForNotification(item.category, item.type);
+    const isCall = item.type === 'incoming_call';
     await Notifications.scheduleNotificationAsync({
       content: {
         title: item.title,
         body: item.body,
-        sound: 'default',
+        sound: isCall ? 'incoming_ringtone.wav' : 'default',
+        sticky: isCall,
+        ...(isCall ? { categoryIdentifier: CALL_CATEGORY_ID } : {}),
         data: {
           notificationId: item.id,
           targetRoute: item.targetRoute ?? '',
@@ -194,26 +242,53 @@ export async function sendRemotePushForNotification(input: {
 
     const firebaseToken = await auth.currentUser.getIdToken();
     const channelId = getChannelForNotification(input.category, input.type);
+    const isCall = input.type === 'incoming_call';
+    const isChat = input.category === 'chat';
+    const convId = input.targetParams?.conversationId;
+    const callId = input.targetParams?.callId;
 
-    await fetch(`${SUPABASE_URL}/functions/v1/send-push`, {
+    const payload: Record<string, unknown> = {
+      to: token,
+      title: input.title,
+      body: input.body,
+      channelId,
+      data: {
+        targetRoute: input.targetRoute ?? '',
+        targetParams: input.targetParams ?? {},
+      },
+    };
+    if (isChat && convId) {
+      payload.tag = `chat-${convId}`;
+      payload.collapseId = `chat-${convId}`;
+      payload.threadId = `chat-${convId}`;
+    } else if (isCall) {
+      payload.categoryId = CALL_CATEGORY_ID;
+      payload.ttl = 45;
+      payload.sticky = true;
+      if (callId) {
+        payload.tag = `call-${callId}`;
+        payload.collapseId = `call-${callId}`;
+        payload.threadId = `call-${callId}`;
+      }
+    }
+
+    const res = await fetch(`${SUPABASE_URL}/functions/v1/send-push`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${firebaseToken}`,
         apikey: SUPABASE_PUBLISHABLE_KEY,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({
-        to: token,
-        title: input.title,
-        body: input.body,
-        channelId,
-        data: {
-          targetRoute: input.targetRoute ?? '',
-          targetParams: input.targetParams ?? {},
-        },
-      }),
-    }).catch(() => {});
-  } catch {
+      body: JSON.stringify(payload),
+    });
+    if (!res.ok && __DEV__) {
+      const detail = await res.text().catch(() => '');
+      console.warn('[GoTogether:PushDispatch]', res.status, detail);
+    }
+  } catch (err) {
+    if (__DEV__) {
+      console.warn('[GoTogether:PushDispatch]', err);
+    }
     // Remote push is best-effort — never block booking/chat/call flows
   }
 }

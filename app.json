@@ -17,7 +17,7 @@
       "package": "com.gotogether.pooling",
       "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
-        "backgroundColor": "#FFFFFF",
+        "backgroundColor": "#030303",
         "foregroundImage": "./assets/images/gotogether-icon.png"
       },
       "predictiveBackGestureEnabled": false,
@@ -35,7 +35,9 @@
         "android.permission.BLUETOOTH",
         "android.permission.BLUETOOTH_CONNECT",
         "android.permission.FOREGROUND_SERVICE",
-        "android.permission.FOREGROUND_SERVICE_MICROPHONE"
+        "android.permission.FOREGROUND_SERVICE_MICROPHONE",
+        "android.permission.VIBRATE",
+        "android.permission.USE_FULL_SCREEN_INTENT"
       ]
     },
     "web": {
@@ -47,9 +49,9 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#006A62",
+          "backgroundColor": "#030303",
           "image": "./assets/images/gotogether-icon.png",
-          "imageWidth": 140
+          "imageWidth": 180
         }
       ],
       [
@@ -80,11 +82,15 @@
       [
         "expo-notifications",
         {
-          "icon": "./assets/images/gotogether-icon.png",
-          "color": "#006A62"
+          "icon": "./assets/images/notification-icon.png",
+          "color": "#006A62",
+          "sounds": [
+            "./assets/sounds/incoming_ringtone.wav"
+          ]
         }
       ],
-      "expo-asset"
+      "expo-asset",
+      "./plugins/withIncomingCall"
     ],
     "experiments": {
       "typedRoutes": true,

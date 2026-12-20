@@ -23,6 +23,7 @@ import { calculateInsertionDetour, getRouteMetrics } from '@/services/location-s
 import { createNotification } from '@/services/notifications';
 import { Booking, CoTraveller, Ride, RideSearchFilters } from '@/types/models';
 import { stripUndefined } from '@/utils/firestore';
+import { secureRandomInt } from '@/utils/crypto';
 import {
   computeGeohash,
   computeRouteCorridorGeohashes,
@@ -475,7 +476,7 @@ export async function getRideBookings(
 }
 
 function generateBoardingOtp(): string {
-  return String(Math.floor(1000 + Math.random() * 9000));
+  return String(secureRandomInt(1000, 10000));
 }
 
 /**
@@ -641,6 +642,17 @@ export async function updateBookingStatus(bookingId: string, status: Booking['st
       } catch {
         // Non-fatal
       }
+      createNotification({
+        userId: b.passengerId,
+        category: 'trips',
+        type: 'booking_confirmed',
+        title: 'Seat Request Approved!',
+        body: `Your seat on ${b.rideSnapshot?.originCity ?? 'your ride'} → ${
+          b.rideSnapshot?.destinationCity ?? ''
+        } is confirmed${b.boardingOtp ? `. Boarding OTP: ${b.boardingOtp}` : '.'}`,
+        targetRoute: '/booked-ride-details',
+        targetParams: { bookingId: b.id },
+      }).catch(() => {});
     }
   }
 }

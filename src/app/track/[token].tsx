@@ -10,7 +10,7 @@ import { RouteMapView } from '@/components/ui/RouteMapView';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { FontFamily, AppPalette, Radius, Shadow, Spacing } from '@/constants/theme';
 import { useTheme } from '@/providers/ThemeProvider';
-import { buildOsmPinUrl, subscribeToLiveTrip } from '@/services/live-tracking';
+import { buildGoogleMapsPinUrl, subscribeToLiveTrip } from '@/services/live-tracking';
 import type { LiveTripShare } from '@/types/models';
 
 /**
@@ -85,7 +85,7 @@ export default function LiveTripTrackScreen() {
 
   const isExpired = share.status !== 'active' || (nowMs > 0 && nowMs > share.expiresAt);
   const isBike = share.vehicleType === 'bike';
-  const osmUrl = buildOsmPinUrl(share.latitude, share.longitude);
+  const mapsUrl = buildGoogleMapsPinUrl(share.latitude, share.longitude);
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
@@ -197,8 +197,8 @@ export default function LiveTripTrackScreen() {
         </View>
 
         <PrimaryButton
-          label="Open Pin in Maps"
-          onPress={() => Linking.openURL(osmUrl).catch(() => {})}
+          label="Open in Google Maps"
+          onPress={() => Linking.openURL(mapsUrl).catch(() => {})}
           leftIcon={<MaterialIcons name="map" size={18} color={Palette.onPrimary} />}
         />
 

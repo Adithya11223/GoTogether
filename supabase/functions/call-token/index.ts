@@ -13,10 +13,31 @@ const CORS_HEADERS: Record<string, string> = {
   "Access-Control-Allow-Methods": "POST, OPTIONS",
 };
 
+const RATE_WINDOW_MS = 60_000;
+const RATE_LIMIT_MAX = 20;
+const rateBuckets = new Map<string, { count: number; resetAt: number }>();
+
+function checkRateLimit(uid: string): boolean {
+  const now = Date.now();
+  const bucket = rateBuckets.get(uid);
+  if (!bucket || now > bucket.resetAt) {
+    rateBuckets.set(uid, { count: 1, resetAt: now + RATE_WINDOW_MS });
+    return true;
+  }
+  if (bucket.count >= RATE_LIMIT_MAX) return false;
+  bucket.count += 1;
+  return true;
+}
+
 function jsonResponse(body: Record<string, unknown>, status = 200) {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { ...CORS_HEADERS, "Content-Type": "application/json" },
+    headers: {
+      ...CORS_HEADERS,
+      "X-Content-Type-Options": "nosniff",
+      "Cache-Control": "no-store",
+      "Content-Type": "application/json",
+    },
   });
 }
 
@@ -48,6 +69,9 @@ Deno.serve(async (req: Request) => {
   if (!uid) {
     return jsonResponse({ error: "Unauthorized: valid Firebase ID token required." }, 401);
   }
+  if (!checkRateLimit(uid)) {
+    return jsonResponse({ error: "Too many call requests. Please wait a minute." }, 429);
+  }
 
   const livekitUrl = Deno.env.get("LIVEKIT_URL")?.trim();
   const livekitApiKey = Deno.env.get("LIVEKIT_API_KEY")?.trim();
@@ -59,7 +83,7 @@ Deno.serve(async (req: Request) => {
   try {
     const body = (await req.json()) as { roomName?: string };
     const roomName = (body.roomName || "").replace(/[^a-zA-Z0-9_-]/g, "").slice(0, 64);
-    if (!roomName) {
+    if (!roomName || !roomName.startsWith("gt_") || roomName.length < 8) {
       return jsonResponse({ error: "Missing valid roomName." }, 400);
     }
 

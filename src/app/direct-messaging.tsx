@@ -307,8 +307,8 @@ export default function DirectMessagingScreen() {
                         const lat = msg.location!.latitude;
                         const lng = msg.location!.longitude;
                         Linking.openURL(
-                          `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lng}#map=16/${lat}/${lng}`
-                        );
+                          `https://www.google.com/maps/search/?api=1&query=${lat.toFixed(6)},${lng.toFixed(6)}`
+                        ).catch(() => {});
                       }}
                       style={styles.locBubble}>
                       <MaterialIcons

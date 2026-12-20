@@ -249,7 +249,7 @@ export async function sendChatMessage(params: {
       userId: recipientId,
       category: 'chat',
       type: 'chat_message',
-      title: `Message from ${senderName}`,
+      title: senderName,
       body: previewText.slice(0, 120),
       targetRoute: '/direct-messaging',
       targetParams: { conversationId: params.conversationId },

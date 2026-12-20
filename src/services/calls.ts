@@ -59,13 +59,15 @@ export async function startCallSession(params: {
 
   await setDoc(ref, stripUndefined(session));
 
-  // Best-effort alert notification for missed/incoming call history
+  // Best-effort alert notification for missed/incoming call history & lock-screen actions
   createNotification({
     userId: params.calleeId,
     category: 'alerts',
     type: 'incoming_call',
-    title: `Private ID Call from ${params.callerName}`,
-    body: params.routeLabel ? `Regarding ${params.routeLabel}` : 'In-app private call',
+    title: params.callerName,
+    body: params.routeLabel
+      ? `Incoming Voice Call · ${params.routeLabel}`
+      : 'Incoming Private ID Call',
     targetRoute: '/voice-call',
     targetParams: {
       callId: session.id,

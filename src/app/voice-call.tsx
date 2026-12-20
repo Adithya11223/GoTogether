@@ -22,7 +22,7 @@ import { getUserProfile } from '@/services/users';
 import { createVoiceEngine, type VoiceEngineController, type VoiceEngineState } from '@/services/voice-engine';
 import type { CallSession, VehicleType } from '@/types/models';
 import { safeBack } from '@/utils/navigation';
-import { startWebRingtone } from '@/utils/ringtone';
+import { startIncomingRingtone, startWebRingtone } from '@/utils/ringtone';
 
 function stopNativeVibration() {
   if (Platform.OS === 'web') return;
@@ -188,7 +188,7 @@ export default function VoiceCallScreen() {
       return;
     }
 
-    const stopTone = startWebRingtone(isCallee ? 'incoming' : 'outgoing');
+    const stopTone = isCallee ? startIncomingRingtone() : startWebRingtone('outgoing');
     let pulse: ReturnType<typeof setInterval> | null = null;
 
     if (Platform.OS !== 'web') {

@@ -53,7 +53,7 @@ export default function SafetySosScreen() {
         });
         latitude = pos.coords.latitude;
         longitude = pos.coords.longitude;
-        locationText = `https://www.openstreetmap.org/?mlat=${latitude}&mlon=${longitude}#map=16/${latitude}/${longitude}`;
+        locationText = `https://www.google.com/maps/search/?api=1&query=${latitude.toFixed(6)},${longitude.toFixed(6)}`;
       }
 
       // Persist emergency SOS audit record in Firestore (non-blocking if offline)
@@ -173,19 +173,19 @@ export default function SafetySosScreen() {
           <Text style={styles.cardTitle}>Quick Dialers</Text>
           <View style={styles.dialGrid}>
             <Pressable
-              onPress={() => Linking.openURL('tel:112')}
+              onPress={() => Linking.openURL('tel:112').catch(() => {})}
               style={[styles.dialItem, { backgroundColor: Palette.errorContainer }]}>
               <MaterialIcons name="local-police" size={22} color={Palette.onErrorContainer} />
               <Text style={[styles.dialLabel, { color: Palette.onErrorContainer }]}>112 Police</Text>
             </Pressable>
             <Pressable
-              onPress={() => Linking.openURL('tel:108')}
+              onPress={() => Linking.openURL('tel:108').catch(() => {})}
               style={[styles.dialItem, { backgroundColor: Palette.amberContainer }]}>
               <MaterialIcons name="medical-services" size={22} color={Palette.onAmberContainer} />
               <Text style={[styles.dialLabel, { color: Palette.onAmberContainer }]}>108 Medical</Text>
             </Pressable>
             <Pressable
-              onPress={() => Linking.openURL('tel:1091')}
+              onPress={() => Linking.openURL('tel:1091').catch(() => {})}
               style={[styles.dialItem, { backgroundColor: Palette.primaryContainer }]}>
               <MaterialIcons name="support-agent" size={22} color={Palette.onPrimaryContainer} />
               <Text style={[styles.dialLabel, { color: Palette.onPrimaryContainer }]}>1091 Help</Text>
@@ -278,7 +278,10 @@ export default function SafetySosScreen() {
                   </View>
                   <View style={styles.contactActions}>
                     <Pressable
-                      onPress={() => Linking.openURL(`tel:${contact.phone}`)}
+                      onPress={() => {
+                        const safePhone = contact.phone.replace(/[^+\d]/g, '');
+                        if (safePhone) Linking.openURL(`tel:${safePhone}`).catch(() => {});
+                      }}
                       style={styles.callIcon}>
                       <MaterialIcons name="call" size={18} color={Palette.primary} />
                     </Pressable>

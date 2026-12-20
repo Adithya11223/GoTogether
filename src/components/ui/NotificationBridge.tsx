@@ -4,8 +4,12 @@ import { useEffect, useRef } from 'react';
 import { Platform } from 'react-native';
 
 import { useAuth } from '@/providers/AuthProvider';
+import { answerCallSession, declineCallSession } from '@/services/calls';
 import { shouldShowNotification, subscribeToNotifications } from '@/services/notifications';
 import {
+  CALL_ACTION_ANSWER,
+  CALL_ACTION_DECLINE,
+  isExpoGoAndroid,
   registerPushTokenForUser,
   setupPushNotifications,
   showLocalBannerNotification,
@@ -29,16 +33,45 @@ export function NotificationBridge() {
     appSettingsRef.current = profile?.appSettings;
   }, [profile?.appSettings]);
 
-  // Configure channels & tap deep-linking once
+  // Configure channels, call action buttons & tap/button deep-linking once
   useEffect(() => {
     if (Platform.OS === 'web') return;
     setupPushNotifications().catch(() => {});
 
-    const sub = Notifications.addNotificationResponseReceivedListener((response) => {
+    const handledIds = new Set<string>();
+    const handleResponse = async (response: Notifications.NotificationResponse | null) => {
+      if (!response) return;
+      const reqId = response.notification.request.identifier;
+      const dedupeKey = `${reqId}:${response.actionIdentifier}`;
+      if (handledIds.has(dedupeKey)) return;
+      handledIds.add(dedupeKey);
+
       const data = response.notification.request.content.data as {
         targetRoute?: string;
         targetParams?: Record<string, string>;
       };
+      const callId = data?.targetParams?.callId;
+
+      if (response.actionIdentifier === CALL_ACTION_DECLINE && callId) {
+        await Notifications.dismissNotificationAsync(reqId).catch(() => {});
+        declineCallSession(callId).catch(() => {});
+        return;
+      }
+
+      if (response.actionIdentifier === CALL_ACTION_ANSWER && callId) {
+        await Notifications.dismissNotificationAsync(reqId).catch(() => {});
+        await answerCallSession(callId).catch(() => {});
+        router.push({
+          pathname: '/voice-call',
+          params: {
+            ...(data.targetParams ?? {}),
+            callId,
+            role: 'callee',
+          },
+        });
+        return;
+      }
+
       if (data?.targetRoute) {
         router.push({
           pathname: data.targetRoute as Href['toString'] extends never ? never : string,
@@ -47,6 +80,15 @@ export function NotificationBridge() {
       } else {
         router.push('/notifications');
       }
+    };
+
+    // Handle cold-start notification tap (e.g. tapping Answer when app was closed)
+    Notifications.getLastNotificationResponseAsync()
+      .then((last) => handleResponse(last))
+      .catch(() => {});
+
+    const sub = Notifications.addNotificationResponseReceivedListener((response) => {
+      handleResponse(response).catch(() => {});
     });
 
     return () => sub.remove();
@@ -79,9 +121,15 @@ export function NotificationBridge() {
           if (seenIdsRef.current.has(item.id)) continue;
           seenIdsRef.current.add(item.id);
 
-          // Only pop real OS banners for fresh unread notifications allowed by Settings
+          // Only fire local fallback banners in Expo Go Android (where remote FCM is unavailable).
+          // On installed APKs, real FCM v1 remote pushes already handle foreground, background & locked screens.
           const isRecent = now - item.createdAt < 120_000;
-          if (!item.isRead && isRecent && shouldShowNotification(item, appSettingsRef.current)) {
+          if (
+            isExpoGoAndroid &&
+            !item.isRead &&
+            isRecent &&
+            shouldShowNotification(item, appSettingsRef.current)
+          ) {
             showLocalBannerNotification(item).catch(() => {});
           }
         }

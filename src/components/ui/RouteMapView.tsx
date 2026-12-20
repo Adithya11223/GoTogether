@@ -26,6 +26,21 @@ interface RouteMapViewProps {
 
 const DEFAULT_INDIA_CENTER = { lat: 20.5937, lng: 78.9629 };
 
+function escapeJsonForScript(value: unknown): string {
+  return JSON.stringify(value)
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/&/g, '\\u0026')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029');
+}
+
+function sanitizeLabel(value?: string): string {
+  return String(value || '')
+    .replace(/[<>&"'`]/g, '')
+    .slice(0, 80);
+}
+
 export function RouteMapView({
   origin,
   destination,
@@ -52,15 +67,19 @@ export function RouteMapView({
           : [],
     }));
 
-    const payload = JSON.stringify({
+    const payload = escapeJsonForScript({
       origin: origin
-        ? { lat: origin.latitude, lng: origin.longitude, label: origin.name || origin.city }
+        ? {
+            lat: Number(origin.latitude) || 0,
+            lng: Number(origin.longitude) || 0,
+            label: sanitizeLabel(origin.name || origin.city),
+          }
         : null,
       destination: destination
         ? {
-            lat: destination.latitude,
-            lng: destination.longitude,
-            label: destination.name || destination.city,
+            lat: Number(destination.latitude) || 0,
+            lng: Number(destination.longitude) || 0,
+            label: sanitizeLabel(destination.name || destination.city),
           }
         : null,
       routes: decodedRoutes,
@@ -138,12 +157,21 @@ export function RouteMapView({
         });
       });
 
+      function escapeHtml(s) {
+        return String(s || '')
+          .replace(/&/g, '&amp;')
+          .replace(/</g, '&lt;')
+          .replace(/>/g, '&gt;')
+          .replace(/"/g, '&quot;')
+          .replace(/'/g, '&#39;');
+      }
+
       if (data.origin) {
         var oPt = [data.origin.lat, data.origin.lng];
         boundsPoints.push(oPt);
         L.marker(oPt, {
           icon: L.divIcon({ className: '', html: '<div class="gt-pin gt-pin-origin"></div>', iconSize: [18, 18], iconAnchor: [9, 9] })
-        }).addTo(map).bindTooltip(data.origin.label, { permanent: true, direction: 'top', offset: [0, -10], className: 'gt-label' });
+        }).addTo(map).bindTooltip(escapeHtml(data.origin.label), { permanent: true, direction: 'top', offset: [0, -10], className: 'gt-label' });
       }
 
       if (data.destination) {
@@ -151,7 +179,7 @@ export function RouteMapView({
         boundsPoints.push(dPt);
         L.marker(dPt, {
           icon: L.divIcon({ className: '', html: '<div class="gt-pin gt-pin-dest"></div>', iconSize: [18, 18], iconAnchor: [9, 9] })
-        }).addTo(map).bindTooltip(data.destination.label, { permanent: true, direction: 'bottom', offset: [0, 10], className: 'gt-label' });
+        }).addTo(map).bindTooltip(escapeHtml(data.destination.label), { permanent: true, direction: 'bottom', offset: [0, 10], className: 'gt-label' });
       }
 
       if (boundsPoints.length >= 2) {
@@ -169,7 +197,7 @@ export function RouteMapView({
     if (!onSelectRoute) return;
     try {
       const msg = JSON.parse(event.nativeEvent.data) as { type?: string; id?: string };
-      if (msg.type === 'selectRoute' && msg.id) {
+      if (msg.type === 'selectRoute' && typeof msg.id === 'string' && msg.id.length <= 120) {
         onSelectRoute(msg.id);
       }
     } catch {
@@ -181,7 +209,10 @@ export function RouteMapView({
     <View style={[styles.container, style]}>
       <WebView
         source={{ html }}
-        originWhitelist={['*']}
+        originWhitelist={['about:blank', 'data:text/html']}
+        onShouldStartLoadWithRequest={(req) =>
+          req.url === 'about:blank' || req.url.startsWith('data:text/html')
+        }
         javaScriptEnabled
         domStorageEnabled
         onMessage={handleMessage}
