@@ -1,6 +1,6 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState, useMemo } from 'react';
 import {
   Alert,
   KeyboardAvoidingView,
@@ -16,11 +16,14 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
-import { FontFamily, Palette, Radius, Shadow, Spacing } from '@/constants/theme';
+import { FontFamily, AppPalette, Radius, Shadow, Spacing } from '@/constants/theme';
+import { useTheme } from '@/providers/ThemeProvider';
 
 const OTP_LENGTH = 6;
 
 export default function OtpVerificationScreen() {
+  const { colors: Palette } = useTheme();
+  const styles = useMemo(() => makeStyles(Palette), [Palette]);
   const { phone } = useLocalSearchParams<{ phone?: string }>();
   const [digits, setDigits] = useState<string[]>(Array(OTP_LENGTH).fill(''));
   const [cooldown, setCooldown] = useState(30);
@@ -158,7 +161,7 @@ export default function OtpVerificationScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (Palette: AppPalette) => StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: Palette.surface,

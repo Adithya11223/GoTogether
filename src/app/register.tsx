@@ -1,6 +1,6 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   KeyboardAvoidingView,
   Platform,
@@ -15,7 +15,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
-import { FontFamily, Palette, Radius, Shadow, Spacing } from '@/constants/theme';
+import { FontFamily, AppPalette, Radius, Shadow, Spacing } from '@/constants/theme';
+import { useTheme } from '@/providers/ThemeProvider';
 import { useAuth } from '@/providers/AuthProvider';
 import { signUpWithEmail } from '@/services/auth';
 import { TravelRole } from '@/types/models';
@@ -32,6 +33,8 @@ const ROLE_OPTIONS: {
 ];
 
 export default function RegisterScreen() {
+  const { colors: Palette } = useTheme();
+  const styles = useMemo(() => makeStyles(Palette), [Palette]);
   const { refreshProfile } = useAuth();
   const [role, setRole] = useState<TravelRole>('both');
   const [fullName, setFullName] = useState('');
@@ -232,7 +235,7 @@ export default function RegisterScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (Palette: AppPalette) => StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: Palette.surface,

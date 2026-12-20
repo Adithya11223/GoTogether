@@ -1,7 +1,8 @@
 import React, { useCallback, useEffect, useState, useSyncExternalStore } from 'react';
 import { Image, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 
-import { FontFamily, Palette } from '@/constants/theme';
+import { FontFamily } from '@/constants/theme';
+import { useTheme } from '@/providers/ThemeProvider';
 import {
   getCachedUserPhoto,
   loadUserPhoto,
@@ -30,6 +31,7 @@ function getInitials(name: string): string {
  * (when `uid` is provided) with automatic initials fallback when missing or broken.
  */
 export function Avatar({ uid, uri, name, size = 44, style }: AvatarProps) {
+  const { colors } = useTheme();
   const [failedUri, setFailedUri] = useState<string | null>(null);
 
   const getSnapshot = useCallback(
@@ -68,7 +70,13 @@ export function Avatar({ uid, uri, name, size = 44, style }: AvatarProps) {
         onError={() => setFailedUri(resolvedUri)}
         style={[
           styles.base,
-          { width: size, height: size, borderRadius: radius },
+          {
+            width: size,
+            height: size,
+            borderRadius: radius,
+            borderColor: colors.outlineVariant,
+            backgroundColor: colors.surfaceMuted,
+          },
           style as object,
         ]}
       />
@@ -80,10 +88,18 @@ export function Avatar({ uid, uri, name, size = 44, style }: AvatarProps) {
       style={[
         styles.base,
         styles.fallback,
-        { width: size, height: size, borderRadius: radius },
+        {
+          width: size,
+          height: size,
+          borderRadius: radius,
+          borderColor: colors.outlineVariant,
+          backgroundColor: colors.primaryContainer,
+        },
         style,
       ]}>
-      <Text style={[styles.initials, { fontSize }]}>{getInitials(name)}</Text>
+      <Text style={[styles.initials, { fontSize, color: colors.onPrimaryContainer }]}>
+        {getInitials(name)}
+      </Text>
     </View>
   );
 }
@@ -91,16 +107,12 @@ export function Avatar({ uid, uri, name, size = 44, style }: AvatarProps) {
 const styles = StyleSheet.create({
   base: {
     borderWidth: 1,
-    borderColor: Palette.outlineVariant,
-    backgroundColor: Palette.surfaceMuted,
   },
   fallback: {
-    backgroundColor: Palette.primaryContainer,
     alignItems: 'center',
     justifyContent: 'center',
   },
   initials: {
     fontFamily: FontFamily.semiBold,
-    color: Palette.onPrimaryContainer,
   },
 });

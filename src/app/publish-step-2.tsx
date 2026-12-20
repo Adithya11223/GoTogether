@@ -17,12 +17,15 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
-import { FontFamily, Palette, Radius, Shadow, Spacing } from '@/constants/theme';
+import { FontFamily, AppPalette, Radius, Shadow, Spacing } from '@/constants/theme';
+import { useTheme } from '@/providers/ThemeProvider';
 import { useAuth } from '@/providers/AuthProvider';
 import { usePublish } from '@/providers/PublishProvider';
 import { publishRide } from '@/services/rides';
 import { getFriendlyFirebaseError } from '@/utils/error-messages';
+import { hapticSuccess } from '@/utils/haptics';
 import { safeBack } from '@/utils/navigation';
+import { useAppSound } from '@/utils/sounds';
 import { formatZodError, publishRideSchema } from '@/utils/validators';
 
 function formatDuration(minutes: number): string {
@@ -34,6 +37,9 @@ function formatDuration(minutes: number): string {
 }
 
 export default function PublishStep2Screen() {
+  const { colors: Palette } = useTheme();
+  const styles = useMemo(() => makeStyles(Palette), [Palette]);
+  const playPublished = useAppSound('poolPublished');
   const { user, profile } = useAuth();
   const {
     selectedVehicle,
@@ -153,6 +159,8 @@ export default function PublishStep2Screen() {
       });
 
       resetPublishDraft();
+      hapticSuccess();
+      playPublished();
       Alert.alert('Ride Published!', 'Your ride is now live and searchable by passengers.', [
         { text: 'View Explore', onPress: () => router.replace('/(tabs)') },
       ]);
@@ -412,7 +420,7 @@ export default function PublishStep2Screen() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (Palette: AppPalette) => StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: Palette.surface },
   flex: { flex: 1 },
   center: { alignItems: 'center' },

@@ -16,7 +16,8 @@ import { ErrorStateCard } from '@/components/ui/ErrorStateCard';
 import { GoTogetherLoader } from '@/components/ui/GoTogetherLoader';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
-import { FontFamily, Palette, Radius, Shadow, Spacing } from '@/constants/theme';
+import { AppPalette, FontFamily, Radius, Shadow, Spacing } from '@/constants/theme';
+import { useTheme } from '@/providers/ThemeProvider';
 import { getRideById, getRideCoTravellers } from '@/services/rides';
 import { CoTraveller, Ride } from '@/types/models';
 import { logError } from '@/utils/errors';
@@ -82,6 +83,8 @@ function buildCabinRows(
 }
 
 export default function SeatSelectionScreen() {
+  const { colors: Palette } = useTheme();
+  const styles = useMemo(() => makeStyles(Palette), [Palette]);
   const { rideId } = useLocalSearchParams<{ rideId?: string }>();
   const [ride, setRide] = useState<Ride | null>(null);
   const [coTravellers, setCoTravellers] = useState<CoTraveller[]>([]);
@@ -410,7 +413,7 @@ export default function SeatSelectionScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (Palette: AppPalette) => StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: Palette.surface },
   flex: { flex: 1, minWidth: 0 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },

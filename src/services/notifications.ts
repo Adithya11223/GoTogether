@@ -12,6 +12,7 @@ import {
 } from 'firebase/firestore';
 
 import { db, requireDb } from '@/config/firebase';
+import { sendRemotePushForNotification } from '@/services/push-notifications';
 import type { AppNotification, UserProfile } from '@/types/models';
 import { stripUndefined } from '@/utils/firestore';
 import { notificationCreateSchema } from '@/utils/validators';
@@ -90,6 +91,18 @@ export async function createNotification(input: {
   };
 
   await setDoc(ref, stripUndefined(notification));
+
+  // Best-effort remote push dispatch so locked/closed APK devices get a lock-screen banner
+  sendRemotePushForNotification({
+    recipientId: notification.userId,
+    title: notification.title,
+    body: notification.body,
+    category: notification.category,
+    type: notification.type,
+    targetRoute: notification.targetRoute,
+    targetParams: notification.targetParams,
+  }).catch(() => {});
+
   return notification;
 }
 

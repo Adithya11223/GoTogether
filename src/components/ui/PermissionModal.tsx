@@ -1,9 +1,10 @@
 import { MaterialIcons } from '@expo/vector-icons';
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Modal, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
-import { FontFamily, Palette, Radius, Shadow, Spacing } from '@/constants/theme';
+import { FontFamily, AppPalette, Radius, Shadow, Spacing } from '@/constants/theme';
+import { useTheme } from '@/providers/ThemeProvider';
 import { getPermissionMeta, type PermissionKey } from '@/services/permissions';
 
 interface PermissionRationaleModalProps {
@@ -21,6 +22,8 @@ export function PermissionRationaleModal({
   onAllow,
   onDismiss,
 }: PermissionRationaleModalProps) {
+  const { colors: Palette } = useTheme();
+  const styles = useMemo(() => makeStyles(Palette), [Palette]);
   if (!permission) return null;
   const meta = getPermissionMeta(permission);
 
@@ -51,7 +54,7 @@ export function PermissionRationaleModal({
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (Palette: AppPalette) => StyleSheet.create({
   backdrop: {
     flex: 1,
     backgroundColor: 'rgba(15, 23, 42, 0.45)',

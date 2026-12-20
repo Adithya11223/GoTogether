@@ -1,7 +1,8 @@
 import React, { useMemo } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 
-import { FontFamily, Palette, Radius } from '@/constants/theme';
+import { AppPalette, FontFamily, Radius } from '@/constants/theme';
+import { useTheme } from '@/providers/ThemeProvider';
 import { describeSeatPositions, SeatLayoutOptions } from '@/utils/seating';
 
 interface SeatPositionBadgeProps extends SeatLayoutOptions {
@@ -25,6 +26,8 @@ export function SeatPositionBadge({
   perspective = 'driver',
   prefix,
 }: SeatPositionBadgeProps) {
+  const { colors: Palette } = useTheme();
+  const styles = useMemo(() => makeStyles(Palette), [Palette]);
   const info = useMemo(
     () =>
       describeSeatPositions(
@@ -89,7 +92,7 @@ export function SeatPositionBadge({
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (Palette: AppPalette) => StyleSheet.create({
   pill: {
     flexDirection: 'row',
     alignItems: 'center',

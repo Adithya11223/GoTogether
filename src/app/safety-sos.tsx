@@ -1,6 +1,6 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
-import React, { useState } from 'react';
+import React, { useState, useMemo } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -17,7 +17,8 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
-import { FontFamily, Palette, Radius, Shadow, Spacing } from '@/constants/theme';
+import { FontFamily, AppPalette, Radius, Shadow, Spacing } from '@/constants/theme';
+import { useTheme } from '@/providers/ThemeProvider';
 import { useAuth } from '@/providers/AuthProvider';
 import { logSosAlert } from '@/services/safety';
 import { ensurePermission } from '@/services/permissions';
@@ -26,6 +27,8 @@ import { TrustedContact } from '@/types/models';
 import { formatZodError, trustedContactSchema } from '@/utils/validators';
 
 export default function SafetySosScreen() {
+  const { colors: Palette } = useTheme();
+  const styles = useMemo(() => makeStyles(Palette), [Palette]);
   const { user, profile, refreshProfile } = useAuth();
   const [isSendingSos, setIsSendingSos] = useState(false);
   const [showAddForm, setShowAddForm] = useState(false);
@@ -311,7 +314,7 @@ export default function SafetySosScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (Palette: AppPalette) => StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: Palette.surface },
   flex: { flex: 1 },
   scrollContent: { paddingHorizontal: Spacing.pageX, paddingVertical: Spacing.lg, gap: Spacing.md },

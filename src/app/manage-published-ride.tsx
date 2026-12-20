@@ -1,7 +1,7 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import { format, formatDistanceToNow } from 'date-fns';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   Alert,
   Image,
@@ -26,8 +26,9 @@ import { LiveTripShareCard } from '@/components/ui/LiveTripShareCard';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { SecondaryButton } from '@/components/ui/SecondaryButton';
-import { FontFamily, Palette, Radius, Shadow, Spacing } from '@/constants/theme';
+import { AppPalette, FontFamily, Radius, Shadow, Spacing } from '@/constants/theme';
 import { useAuth } from '@/providers/AuthProvider';
+import { useTheme } from '@/providers/ThemeProvider';
 import { getOrCreateConversation } from '@/services/chat';
 import { getRideReviews, REVIEW_TAG_OPTIONS, submitReview } from '@/services/reviews';
 import {
@@ -43,10 +44,16 @@ import {
 import { getVehicleById } from '@/services/users';
 import { Booking, Review, Ride } from '@/types/models';
 import { logError } from '@/utils/errors';
+import { hapticSuccess } from '@/utils/haptics';
+import { useAppSound } from '@/utils/sounds';
 
 export default function ManagePublishedRideScreen() {
+  const { colors: Palette } = useTheme();
+  const styles = useMemo(() => makeStyles(Palette), [Palette]);
   const { rideId } = useLocalSearchParams<{ rideId?: string }>();
   const { user, profile } = useAuth();
+  const playPublished = useAppSound('poolPublished');
+  const playSaved = useAppSound('itemSaved');
   const [ride, setRide] = useState<Ride | null>(null);
   const [bookings, setBookings] = useState<Booking[]>([]);
   const [reviews, setReviews] = useState<Review[]>([]);
@@ -108,6 +115,8 @@ export default function ManagePublishedRideScreen() {
           setBusy(true);
           try {
             await completePublishedRide(ride.id);
+            hapticSuccess();
+            playPublished();
             Alert.alert('Ride Completed', 'Thanks for pooling with GoTogether!', [
               { text: 'Done', onPress: () => router.replace('/(tabs)/trips') },
             ]);
@@ -225,6 +234,8 @@ export default function ManagePublishedRideScreen() {
       });
       setReviewBooking(null);
       await loadData();
+      hapticSuccess();
+      playSaved();
       Alert.alert('Review submitted', 'Thanks for rating your co-traveller!');
     } catch (err) {
       Alert.alert('Error', err instanceof Error ? err.message : 'Unable to submit review.');
@@ -802,7 +813,7 @@ export default function ManagePublishedRideScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (Palette: AppPalette) => StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: Palette.surface },
   flex: { flex: 1, minWidth: 0 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },

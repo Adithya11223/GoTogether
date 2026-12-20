@@ -1,12 +1,13 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import * as Haptics from 'expo-haptics';
 import { router, usePathname } from 'expo-router';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
 import { Modal, Platform, Pressable, StyleSheet, Text, Vibration, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Avatar } from '@/components/ui/Avatar';
-import { FontFamily, Palette, Radius, Shadow, Spacing } from '@/constants/theme';
+import { FontFamily, AppPalette, Radius, Shadow, Spacing } from '@/constants/theme';
+import { useTheme } from '@/providers/ThemeProvider';
 import { useAuth } from '@/providers/AuthProvider';
 import {
   answerCallSession,
@@ -30,6 +31,8 @@ function stopNativeVibration() {
  * Uses a transparent Modal so it always renders above native Stack screens and modals.
  */
 export function IncomingCallBanner() {
+  const { colors: Palette } = useTheme();
+  const styles = useMemo(() => makeStyles(Palette), [Palette]);
   const { user } = useAuth();
   const uid = user?.uid ?? null;
   const pathname = usePathname();
@@ -151,7 +154,7 @@ export function IncomingCallBanner() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (Palette: AppPalette) => StyleSheet.create({
   overlay: {
     flex: 1,
     backgroundColor: 'transparent',

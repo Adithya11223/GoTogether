@@ -1,7 +1,7 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import { format } from 'date-fns';
 import { router, useFocusEffect } from 'expo-router';
-import React, { useCallback, useRef, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   KeyboardAvoidingView,
@@ -21,13 +21,18 @@ import { ErrorStateCard } from '@/components/ui/ErrorStateCard';
 import { GoTogetherLoader, SkeletonCardList } from '@/components/ui/GoTogetherLoader';
 import { IosScrollView } from '@/components/ui/IosScrollView';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
-import { FontFamily, Palette, Radius, Shadow, Spacing } from '@/constants/theme';
+import { SegmentedControl } from '@/components/ui/SegmentedControl';
+import { ThemeToggleButton } from '@/components/ui/ThemeToggleButton';
+import { AppPalette, FontFamily, Radius, Shadow, Spacing } from '@/constants/theme';
 import { useAuth } from '@/providers/AuthProvider';
+import { useTheme } from '@/providers/ThemeProvider';
 import { getOrCreateConversation } from '@/services/chat';
 import { REVIEW_TAG_OPTIONS, submitReview } from '@/services/reviews';
 import { getDriverRides, getRideById, getUserBookings } from '@/services/rides';
 import { Booking, Ride } from '@/types/models';
 import { getFriendlyErrorMessage, logError } from '@/utils/errors';
+import { hapticSuccess } from '@/utils/haptics';
+import { useAppSound } from '@/utils/sounds';
 
 type TripTab = 'upcoming' | 'published' | 'past';
 
@@ -37,7 +42,10 @@ interface EnrichedBooking {
 }
 
 export default function TripsTabScreen() {
+  const { colors: Palette } = useTheme();
+  const styles = useMemo(() => makeStyles(Palette), [Palette]);
   const { user, profile } = useAuth();
+  const playSaved = useAppSound('itemSaved');
   const initialRoleAppliedRef = useRef(false);
   const [activeTab, setActiveTab] = useState<TripTab>(() =>
     profile?.travelRole === 'pooler' ? 'published' : 'upcoming'
@@ -99,6 +107,8 @@ export default function TripsTabScreen() {
         routeLabel,
       });
       setReviewTarget(null);
+      hapticSuccess();
+      playSaved();
       Alert.alert('Thanks for rating!', 'Your review is now live on the pooler profile.');
       loadTrips();
     } catch (err) {
@@ -177,10 +187,13 @@ export default function TripsTabScreen() {
     <SafeAreaView style={styles.safeArea} edges={['top']}>
       <View style={styles.header}>
         <Text style={styles.title}>My Trips</Text>
-        <View style={styles.countPill}>
-          <Text style={styles.countText}>
-            {upcomingBookings.length} Upcoming
-          </Text>
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.xs }}>
+          <ThemeToggleButton size={38} />
+          <View style={styles.countPill}>
+            <Text style={styles.countText}>
+              {upcomingBookings.length} Upcoming
+            </Text>
+          </View>
         </View>
       </View>
 
@@ -205,21 +218,16 @@ export default function TripsTabScreen() {
         <>
           {/* Segmented Tabs */}
           <View style={styles.tabsWrap}>
-            <View style={styles.tabsBar}>
-              {(['upcoming', 'published', 'past'] as TripTab[]).map((tab) => {
-                const active = activeTab === tab;
-                const label =
-                  tab === 'upcoming' ? 'Upcoming' : tab === 'published' ? 'Published' : 'Past';
-                return (
-                  <Pressable
-                    key={tab}
-                    onPress={() => setActiveTab(tab)}
-                    style={[styles.tabBtn, active && styles.tabBtnActive]}>
-                    <Text style={[styles.tabText, active && styles.tabTextActive]}>{label}</Text>
-                  </Pressable>
-                );
-              })}
-            </View>
+            <SegmentedControl<TripTab>
+              value={activeTab}
+              onChange={setActiveTab}
+              compact
+              options={[
+                { id: 'upcoming', label: 'Upcoming' },
+                { id: 'published', label: 'Published' },
+                { id: 'past', label: 'Past' },
+              ]}
+            />
           </View>
 
           <IosScrollView
@@ -787,7 +795,7 @@ export default function TripsTabScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (Palette: AppPalette) => StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: Palette.surface },
   flex: { flex: 1 },
   header: {

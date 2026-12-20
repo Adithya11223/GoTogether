@@ -1,7 +1,7 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { router, useFocusEffect } from 'expo-router';
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -20,8 +20,10 @@ import { Avatar } from '@/components/ui/Avatar';
 import { IosScrollView } from '@/components/ui/IosScrollView';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { SecondaryButton } from '@/components/ui/SecondaryButton';
-import { FontFamily, Palette, Radius, Shadow, Spacing } from '@/constants/theme';
+import { ThemeToggleButton } from '@/components/ui/ThemeToggleButton';
+import { AppPalette, FontFamily, Palette, Radius, Shadow, Spacing } from '@/constants/theme';
 import { useAuth } from '@/providers/AuthProvider';
+import { useTheme } from '@/providers/ThemeProvider';
 import { signOut } from '@/services/auth';
 import { getUserReviews } from '@/services/reviews';
 import { uploadImageAsync } from '@/services/storage';
@@ -81,6 +83,8 @@ const MENU_ITEMS: {
 ];
 
 export default function ProfileTabScreen() {
+  const { colors: Palette } = useTheme();
+  const styles = useMemo(() => makeStyles(Palette), [Palette]);
   const { user, profile, exitGuestMode, refreshProfile } = useAuth();
   const [vehicleCount, setVehicleCount] = useState(0);
   const [recentReviews, setRecentReviews] = useState<Review[]>([]);
@@ -205,14 +209,17 @@ export default function ProfileTabScreen() {
           <Text style={styles.title}>Profile</Text>
           <Text style={styles.subtitle}>Account, vehicles &amp; safety</Text>
         </View>
-        {user ? (
-          <Pressable
-            onPress={() => router.push('/settings')}
-            accessibilityLabel="Open Settings"
-            style={[styles.gearBtn, Shadow.card]}>
-            <MaterialIcons name="settings" size={20} color={Palette.onSurface} />
-          </Pressable>
-        ) : null}
+        <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.xs }}>
+          <ThemeToggleButton size={40} />
+          {user ? (
+            <Pressable
+              onPress={() => router.push('/settings')}
+              accessibilityLabel="Open Settings"
+              style={[styles.gearBtn, Shadow.card]}>
+              <MaterialIcons name="settings" size={20} color={Palette.onSurface} />
+            </Pressable>
+          ) : null}
+        </View>
       </View>
 
       <IosScrollView
@@ -525,7 +532,7 @@ export default function ProfileTabScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (Palette: AppPalette) => StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: Palette.surface },
   flex: { flex: 1 },
   header: {

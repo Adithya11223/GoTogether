@@ -1,14 +1,15 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import { formatDistanceToNow } from 'date-fns';
 import { useLocalSearchParams } from 'expo-router';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
 import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { RouteMapView } from '@/components/ui/RouteMapView';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
-import { FontFamily, Palette, Radius, Shadow, Spacing } from '@/constants/theme';
+import { FontFamily, AppPalette, Radius, Shadow, Spacing } from '@/constants/theme';
+import { useTheme } from '@/providers/ThemeProvider';
 import { buildOsmPinUrl, subscribeToLiveTrip } from '@/services/live-tracking';
 import type { LiveTripShare } from '@/types/models';
 
@@ -17,6 +18,8 @@ import type { LiveTripShare } from '@/types/models';
  * Works without logging in so trusted family members can check a live trip link anytime.
  */
 export default function LiveTripTrackScreen() {
+  const { colors: Palette } = useTheme();
+  const styles = useMemo(() => makeStyles(Palette), [Palette]);
   const { token } = useLocalSearchParams<{ token?: string }>();
   const [share, setShare] = useState<LiveTripShare | null>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -210,7 +213,7 @@ export default function LiveTripTrackScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (Palette: AppPalette) => StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: Palette.surface },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: Spacing.pageX, gap: Spacing.md },
   scrollContent: { paddingHorizontal: Spacing.pageX, paddingVertical: Spacing.md, gap: Spacing.md },

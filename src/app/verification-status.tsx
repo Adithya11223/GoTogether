@@ -1,7 +1,7 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { useFocusEffect } from 'expo-router';
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useState, useMemo } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -14,7 +14,8 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
-import { FontFamily, Palette, Radius, Shadow, Spacing } from '@/constants/theme';
+import { FontFamily, AppPalette, Radius, Shadow, Spacing } from '@/constants/theme';
+import { useTheme } from '@/providers/ThemeProvider';
 import { useAuth } from '@/providers/AuthProvider';
 import { uploadImageAsync } from '@/services/storage';
 import { ensurePermission } from '@/services/permissions';
@@ -23,8 +24,13 @@ import {
   submitVerificationRequest,
 } from '@/services/verification';
 import type { VerificationRequest } from '@/types/models';
+import { hapticSuccess } from '@/utils/haptics';
+import { useAppSound } from '@/utils/sounds';
 
 export default function VerificationStatusScreen() {
+  const { colors: Palette } = useTheme();
+  const styles = useMemo(() => makeStyles(Palette), [Palette]);
+  const playSaved = useAppSound('itemSaved');
   const { user, profile, refreshProfile } = useAuth();
   const [uploadingKey, setUploadingKey] = useState<'id' | 'dl' | null>(null);
   const [requests, setRequests] = useState<VerificationRequest[]>([]);
@@ -78,6 +84,8 @@ export default function VerificationStatusScreen() {
         refreshProfile(),
       ]);
       setRequests(nextRequests);
+      hapticSuccess();
+      playSaved();
       Alert.alert(
         'Submitted for review',
         'Your document is queued for manual verification review.'
@@ -257,7 +265,7 @@ export default function VerificationStatusScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (Palette: AppPalette) => StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: Palette.surface },
   flex: { flex: 1 },
   scrollContent: { paddingHorizontal: Spacing.pageX, paddingVertical: Spacing.lg, gap: Spacing.md },

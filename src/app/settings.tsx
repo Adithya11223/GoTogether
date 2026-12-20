@@ -1,6 +1,6 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -17,9 +17,11 @@ import { IosScrollView } from '@/components/ui/IosScrollView';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { SecondaryButton } from '@/components/ui/SecondaryButton';
-import { FontFamily, Palette, Radius, Shadow, Spacing } from '@/constants/theme';
+import { AppPalette, FontFamily, Radius, Shadow, Spacing } from '@/constants/theme';
 import { useAuth } from '@/providers/AuthProvider';
+import { useTheme } from '@/providers/ThemeProvider';
 import { signOut } from '@/services/auth';
+import { isExpoGoAndroid, showLocalBannerNotification } from '@/services/push-notifications';
 import { updateUserProfile } from '@/services/users';
 import { TravelRole } from '@/types/models';
 import { getFriendlyErrorMessage } from '@/utils/errors';
@@ -46,11 +48,26 @@ const RIDE_PREF_OPTIONS = [
   'Cash on Completion',
 ];
 
-function SectionHeading({ title }: { title: string }) {
-  return <Text style={styles.sectionHeading}>{title}</Text>;
+function SectionHeading({ title, color }: { title: string; color: string }) {
+  return (
+    <Text
+      style={{
+        fontFamily: FontFamily.bold,
+        fontSize: 11,
+        letterSpacing: 0.8,
+        textTransform: 'uppercase',
+        color,
+        marginTop: Spacing.sm,
+        paddingHorizontal: 4,
+      }}>
+      {title}
+    </Text>
+  );
 }
 
 export default function SettingsScreen() {
+  const { colors: Palette, isDark, toggleTheme } = useTheme();
+  const styles = useMemo(() => makeStyles(Palette), [Palette]);
   const { user, profile, refreshProfile, exitGuestMode } = useAuth();
   const [savingKeys, setSavingKeys] = useState<Partial<Record<SettingKey, boolean>>>({});
   const [optimistic, setOptimistic] = useState<Partial<Record<SettingKey, unknown>>>({});
@@ -164,23 +181,25 @@ export default function SettingsScreen() {
         title="Settings"
         subtitle="Everything organized by category"
         rightElement={
-          isAnySaving ? (
-            <View style={styles.savingPill}>
-              <ActivityIndicator size="small" color={Palette.primary} />
-              <Text style={styles.savingText}>Saving...</Text>
-            </View>
-          ) : savedNotice ? (
-            <View style={styles.savedPill}>
-              <MaterialIcons name="check" size={13} color={Palette.onSuccessContainer} />
-              <Text style={styles.savedText}>Saved</Text>
-            </View>
-          ) : undefined
+          <View style={styles.statusSlot}>
+            {isAnySaving ? (
+              <View style={styles.savingPill}>
+                <ActivityIndicator size="small" color={Palette.primary} />
+                <Text style={styles.savingText}>Saving...</Text>
+              </View>
+            ) : savedNotice ? (
+              <View style={styles.savedPill}>
+                <MaterialIcons name="check" size={13} color={Palette.onSuccessContainer} />
+                <Text style={styles.savedText}>Saved</Text>
+              </View>
+            ) : null}
+          </View>
         }
       />
 
       <IosScrollView contentContainerStyle={styles.scrollContent}>
         {/* 1. ACCOUNT & IDENTITY */}
-        <SectionHeading title="Account & Identity" />
+        <SectionHeading title="Account & Identity" color={Palette.onSurfaceVariant} />
         <View style={[styles.card, Shadow.card]}>
           {isSignedOut ? (
             <View style={styles.guestBlock}>
@@ -247,8 +266,38 @@ export default function SettingsScreen() {
           )}
         </View>
 
-        {/* 2. RIDE PREFERENCES */}
-        <SectionHeading title="Ride Preferences" />
+        {/* 2. APPEARANCE */}
+        <SectionHeading title="Appearance" color={Palette.onSurfaceVariant} />
+        <View style={[styles.card, Shadow.card]}>
+          <View style={styles.switchRow}>
+            <View
+              style={[
+                styles.iconBadge,
+                { backgroundColor: isDark ? Palette.amberContainer : Palette.primaryContainer },
+              ]}>
+              <MaterialIcons
+                name={isDark ? 'dark-mode' : 'light-mode'}
+                size={18}
+                color={isDark ? Palette.amberBike : Palette.primary}
+              />
+            </View>
+            <View style={styles.flex}>
+              <Text style={styles.rowTitle}>Dark mode</Text>
+              <Text style={styles.sub}>
+                {isDark ? 'Dark theme active • Saved on device' : 'Light theme active • Tap moon on any tab'}
+              </Text>
+            </View>
+            <Switch
+              value={isDark}
+              onValueChange={toggleTheme}
+              trackColor={{ false: Palette.surfaceMuted, true: Palette.primary }}
+              thumbColor={Palette.surfaceCard}
+            />
+          </View>
+        </View>
+
+        {/* 3. RIDE PREFERENCES */}
+        <SectionHeading title="Ride Preferences" color={Palette.onSurfaceVariant} />
         <View style={[styles.card, Shadow.card]}>
           <View style={[styles.block, savingKeys.travelRole && styles.rowSaving]}>
             <View style={styles.titleWithSpinner}>
@@ -362,7 +411,7 @@ export default function SettingsScreen() {
         </View>
 
         {/* 3. NOTIFICATIONS & ALERTS */}
-        <SectionHeading title="Notifications & Alerts" />
+        <SectionHeading title="Notifications & Alerts" color={Palette.onSurfaceVariant} />
         <View style={[styles.card, Shadow.card]}>
           <View style={[styles.switchRow, savingKeys.otpAlerts && styles.rowSaving]}>
             <View style={[styles.iconBadge, { backgroundColor: Palette.primaryContainer }]}>
@@ -467,10 +516,46 @@ export default function SettingsScreen() {
               />
             </View>
           </View>
+
+          <View style={styles.divider} />
+
+          <Pressable
+            onPress={() => {
+              showLocalBannerNotification({
+                id: `test_${Date.now()}`,
+                userId: user?.uid ?? 'local',
+                category: 'trips',
+                type: 'booking_confirmed',
+                title: 'GoTogether Alerts Ready',
+                body: 'Booking, OTP, chat, and Private ID call alerts will appear here & on your lock screen.',
+                isRead: false,
+                createdAt: Date.now(),
+              });
+              Alert.alert(
+                'Test notification sent',
+                isExpoGoAndroid
+                  ? 'Check your Notification Center & lock screen banner. (Closed-app remote push works on the installed Android APK after deploying send-push.)'
+                  : 'Check your Notification Center & lock screen banner!'
+              );
+            }}
+            style={styles.navRow}>
+            <View style={[styles.iconBadge, { backgroundColor: Palette.successContainer }]}>
+              <MaterialIcons
+                name="notification-add"
+                size={18}
+                color={Palette.onSuccessContainer}
+              />
+            </View>
+            <View style={styles.flex}>
+              <Text style={styles.rowTitle}>Send test banner</Text>
+              <Text style={styles.sub}>Preview lock screen &amp; notification center alert</Text>
+            </View>
+            <MaterialIcons name="chevron-right" size={20} color={Palette.onSurfaceVariant} />
+          </Pressable>
         </View>
 
         {/* 4. SAFETY & PRIVACY */}
-        <SectionHeading title="Safety & Privacy" />
+        <SectionHeading title="Safety & Privacy" color={Palette.onSurfaceVariant} />
         <View style={[styles.card, Shadow.card]}>
           <View style={[styles.switchRow, savingKeys.liveTripSharingEnabled && styles.rowSaving]}>
             <View style={[styles.iconBadge, { backgroundColor: Palette.successContainer }]}>
@@ -556,7 +641,7 @@ export default function SettingsScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (Palette: AppPalette) => StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: Palette.surface },
   flex: { flex: 1, minWidth: 0 },
   scrollContent: {
@@ -573,6 +658,11 @@ const styles = StyleSheet.create({
     color: Palette.onSurfaceVariant,
     marginTop: Spacing.sm,
     paddingHorizontal: 4,
+  },
+  statusSlot: {
+    minWidth: 82,
+    alignItems: 'flex-end',
+    justifyContent: 'center',
   },
   savingPill: {
     flexDirection: 'row',

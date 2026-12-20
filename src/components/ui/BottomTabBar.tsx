@@ -12,8 +12,9 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
-import { FontFamily, Palette, Radius, Shadow, Spacing } from '@/constants/theme';
+import { FontFamily, Radius, Shadow, Spacing } from '@/constants/theme';
 import { useAuth } from '@/providers/AuthProvider';
+import { useTheme } from '@/providers/ThemeProvider';
 import { subscribeToConversations } from '@/services/chat';
 import { hapticLight, hapticSelection } from '@/utils/haptics';
 
@@ -39,6 +40,7 @@ interface TabItemLayout {
 
 export function BottomTabBar({ state, emitter, navigateToTab, insets }: TabBarProps) {
   const { user } = useAuth();
+  const { colors } = useTheme();
   const [unreadChatCount, setUnreadChatCount] = useState(0);
   const [layouts, setLayouts] = useState<Record<string, TabItemLayout>>({});
 
@@ -73,19 +75,21 @@ export function BottomTabBar({ state, emitter, navigateToTab, insets }: TabBarPr
       // First paint: snap silently without sweeping from x=0
       pillX.set(activeLayout.x);
       pillW.set(activeLayout.width);
-      pillVisible.set(withTiming(1, { duration: 160, easing: EASE_OUT }));
+      pillVisible.set(withTiming(1, { duration: 140, easing: EASE_OUT }));
     } else {
       pillX.set(
         withSpring(activeLayout.x, {
-          duration: 320,
-          dampingRatio: 0.86,
+          duration: 260,
+          dampingRatio: 1,
+          overshootClamping: true,
           reduceMotion: ReduceMotion.System,
         })
       );
       pillW.set(
         withSpring(activeLayout.width, {
-          duration: 320,
-          dampingRatio: 0.86,
+          duration: 260,
+          dampingRatio: 1,
+          overshootClamping: true,
           reduceMotion: ReduceMotion.System,
         })
       );
@@ -115,9 +119,21 @@ export function BottomTabBar({ state, emitter, navigateToTab, insets }: TabBarPr
 
   return (
     <View style={[styles.outer, { bottom: Math.max(insets.bottom, 12) }]} pointerEvents="box-none">
-      <View style={[styles.bar, Shadow.nav]}>
+      <View
+        style={[
+          styles.bar,
+          Shadow.nav,
+          { backgroundColor: colors.surfaceCard, borderColor: colors.outlineVariant },
+        ]}>
         {/* Sliding spring pill indicator behind the active tab */}
-        <Animated.View pointerEvents="none" style={[styles.slidingPill, pillAnimatedStyle]} />
+        <Animated.View
+          pointerEvents="none"
+          style={[
+            styles.slidingPill,
+            { backgroundColor: colors.primaryContainer },
+            pillAnimatedStyle,
+          ]}
+        />
 
         {state.routes.map((route, index) => {
           const isFocused = state.index === index;
@@ -157,8 +173,9 @@ export function BottomTabBar({ state, emitter, navigateToTab, insets }: TabBarPr
                 onPressOut={() => {
                   publishScale.set(
                     withSpring(1, {
-                      duration: 280,
-                      dampingRatio: 0.68,
+                      duration: 220,
+                      dampingRatio: 0.9,
+                      overshootClamping: true,
                       reduceMotion: ReduceMotion.System,
                     })
                   );
@@ -166,8 +183,14 @@ export function BottomTabBar({ state, emitter, navigateToTab, insets }: TabBarPr
                 accessibilityRole="button"
                 accessibilityLabel="Publish a ride"
                 style={styles.publishSlot}>
-                <Animated.View style={[styles.publishButton, Shadow.cta, publishAnimatedStyle]}>
-                  <MaterialIcons name="add" size={24} color={Palette.onPrimary} />
+                <Animated.View
+                  style={[
+                    styles.publishButton,
+                    Shadow.cta,
+                    { backgroundColor: colors.primary },
+                    publishAnimatedStyle,
+                  ]}>
+                  <MaterialIcons name="add" size={24} color={colors.onPrimary} />
                 </Animated.View>
               </Pressable>
             );
@@ -205,6 +228,7 @@ function TabButton({
   onLayout: (e: LayoutChangeEvent) => void;
   onPress: () => void;
 }) {
+  const { colors } = useTheme();
   const iconScale = useSharedValue(1);
   const pressScale = useSharedValue(1);
 
@@ -212,8 +236,13 @@ function TabButton({
     if (isFocused) {
       iconScale.set(
         withSequence(
-          withTiming(1.16, { duration: 110, easing: EASE_OUT, reduceMotion: ReduceMotion.System }),
-          withSpring(1, { duration: 280, dampingRatio: 0.72, reduceMotion: ReduceMotion.System })
+          withTiming(1.08, { duration: 95, easing: EASE_OUT, reduceMotion: ReduceMotion.System }),
+          withSpring(1, {
+            duration: 200,
+            dampingRatio: 1,
+            overshootClamping: true,
+            reduceMotion: ReduceMotion.System,
+          })
         )
       );
     }
@@ -250,16 +279,25 @@ function TabButton({
           <MaterialIcons
             name={icon}
             size={20}
-            color={isFocused ? Palette.onPrimaryContainer : Palette.onSurfaceVariant}
+            color={isFocused ? colors.onPrimaryContainer : colors.onSurfaceVariant}
           />
           {badgeCount > 0 ? (
-            <View style={styles.badge}>
-              <Text style={styles.badgeText}>{badgeCount > 9 ? '9+' : badgeCount}</Text>
+            <View
+              style={[
+                styles.badge,
+                { backgroundColor: colors.error, borderColor: colors.surfaceCard },
+              ]}>
+              <Text style={[styles.badgeText, { color: colors.onError }]}>
+                {badgeCount > 9 ? '9+' : badgeCount}
+              </Text>
             </View>
           ) : null}
         </Animated.View>
         <Text
-          style={[styles.tabLabel, isFocused && styles.tabLabelActive]}
+          style={[
+            styles.tabLabel,
+            { color: isFocused ? colors.onPrimaryContainer : colors.onSurfaceVariant },
+          ]}
           numberOfLines={1}>
           {label}
         </Text>
@@ -284,9 +322,7 @@ const styles = StyleSheet.create({
     gap: 4,
     padding: 6,
     borderRadius: Radius.full,
-    backgroundColor: Palette.surfaceCard,
     borderWidth: 1,
-    borderColor: Palette.outlineVariant,
     position: 'relative',
   },
   slidingPill: {
@@ -295,7 +331,6 @@ const styles = StyleSheet.create({
     bottom: 6,
     left: 0,
     borderRadius: Radius.full,
-    backgroundColor: Palette.primaryContainer,
   },
   tabItem: {
     flex: 1,
@@ -321,26 +356,19 @@ const styles = StyleSheet.create({
     height: 16,
     paddingHorizontal: 4,
     borderRadius: 8,
-    backgroundColor: Palette.error,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1.5,
-    borderColor: Palette.surfaceCard,
   },
   badgeText: {
     fontFamily: FontFamily.bold,
     fontSize: 9,
     lineHeight: 11,
-    color: Palette.onError,
   },
   tabLabel: {
     fontFamily: FontFamily.semiBold,
     fontSize: 11,
     lineHeight: 14,
-    color: Palette.onSurfaceVariant,
-  },
-  tabLabelActive: {
-    color: Palette.onPrimaryContainer,
   },
   publishSlot: {
     alignItems: 'center',
@@ -351,7 +379,6 @@ const styles = StyleSheet.create({
     width: 44,
     height: 44,
     borderRadius: 22,
-    backgroundColor: Palette.primary,
     alignItems: 'center',
     justifyContent: 'center',
   },

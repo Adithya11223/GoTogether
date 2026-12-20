@@ -2,7 +2,8 @@ import { MaterialIcons } from '@expo/vector-icons';
 import React, { useEffect, useState } from 'react';
 import { Animated, Easing, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
 
-import { FontFamily, Palette, Radius, Shadow, Spacing } from '@/constants/theme';
+import { FontFamily, Radius, Shadow, Spacing } from '@/constants/theme';
+import { useTheme } from '@/providers/ThemeProvider';
 
 interface GoTogetherLoaderProps {
   /** Short friendly message such as "Finding rides near you..." */
@@ -28,6 +29,7 @@ export function GoTogetherLoader({
   icon = 'car',
   style,
 }: GoTogetherLoaderProps) {
+  const { colors } = useTheme();
   const [travel] = useState(() => new Animated.Value(0));
   const [pulse] = useState(() => new Animated.Value(0));
 
@@ -97,8 +99,8 @@ export function GoTogetherLoader({
       : icon === 'route'
         ? 'navigation'
         : 'directions-car';
-  const accent = icon === 'bike' ? Palette.amberBike : Palette.primary;
-  const accentBg = icon === 'bike' ? Palette.amberContainer : Palette.primaryContainer;
+  const accent = icon === 'bike' ? colors.amberBike : colors.primary;
+  const accentBg = icon === 'bike' ? colors.amberContainer : colors.primaryContainer;
 
   return (
     <View
@@ -108,13 +110,18 @@ export function GoTogetherLoader({
       ]}
       accessibilityRole="progressbar"
       accessibilityLabel={label}>
-      <View style={variant === 'full' ? [styles.fullCard, Shadow.card] : styles.inlineInner}>
+      <View
+        style={
+          variant === 'full'
+            ? [styles.fullCard, Shadow.card, { backgroundColor: colors.surfaceCard, borderColor: colors.outlineVariant }]
+            : styles.inlineInner
+        }>
         {/* Animated Origin → Vehicle → Destination Track */}
         <View style={[styles.track, { width: trackWidth }]}>
-          <View style={styles.roadLine} />
+          <View style={[styles.roadLine, { backgroundColor: colors.outlineVariant }]} />
           <View style={[styles.dashOverlay, { width: trackWidth - 24 }]}>
             {Array.from({ length: variant === 'inline' ? 5 : 7 }).map((_, idx) => (
-              <View key={idx} style={styles.dash} />
+              <View key={idx} style={[styles.dash, { backgroundColor: colors.outline }]} />
             ))}
           </View>
 
@@ -130,7 +137,7 @@ export function GoTogetherLoader({
                 },
               ]}
             />
-            <View style={[styles.originDot, { backgroundColor: accent }]} />
+            <View style={[styles.originDot, { backgroundColor: accent, borderColor: colors.surfaceCard }]} />
           </View>
 
           {/* Moving vehicle badge */}
@@ -146,21 +153,25 @@ export function GoTogetherLoader({
             <MaterialIcons
               name={iconName}
               size={variant === 'inline' ? 12 : 14}
-              color={icon === 'bike' ? Palette.onAmberContainer : Palette.primary}
+              color={icon === 'bike' ? colors.onAmberContainer : colors.primary}
             />
           </Animated.View>
 
           {/* Destination pin */}
           <View style={styles.destPin}>
-            <MaterialIcons name="location-on" size={variant === 'inline' ? 14 : 16} color={Palette.mintHighlight} />
+            <MaterialIcons name="location-on" size={variant === 'inline' ? 14 : 16} color={colors.mintHighlight} />
           </View>
         </View>
 
-        <Text style={variant === 'inline' ? styles.inlineLabel : styles.fullLabel}>
+        <Text
+          style={[
+            variant === 'inline' ? styles.inlineLabel : styles.fullLabel,
+            { color: variant === 'inline' ? colors.onSurfaceVariant : colors.onSurface },
+          ]}>
           {label}
         </Text>
         {variant === 'full' && sublabel ? (
-          <Text style={styles.sublabel}>{sublabel}</Text>
+          <Text style={[styles.sublabel, { color: colors.onSurfaceVariant }]}>{sublabel}</Text>
         ) : null}
       </View>
     </View>
@@ -176,6 +187,7 @@ interface SkeletonCardsProps {
  * Soft pulsing skeleton placeholder cards for list tabs (Trips, Chat, Search Results, Notifications).
  */
 export function SkeletonCardList({ count = 3, style }: SkeletonCardsProps) {
+  const { colors } = useTheme();
   const [opacity] = useState(() => new Animated.Value(0.45));
 
   useEffect(() => {
@@ -202,16 +214,21 @@ export function SkeletonCardList({ count = 3, style }: SkeletonCardsProps) {
   return (
     <View style={[styles.skelList, style]}>
       {Array.from({ length: count }).map((_, idx) => (
-        <Animated.View key={idx} style={[styles.skelCard, Shadow.card, { opacity }]}>
+        <Animated.View
+          key={idx}
+          style={[
+            styles.skelCard,
+            { backgroundColor: colors.surfaceCard, borderColor: colors.outlineVariant, opacity },
+          ]}>
           <View style={styles.skelTopRow}>
-            <View style={styles.skelAvatar} />
+            <View style={[styles.skelAvatar, { backgroundColor: colors.surfaceMuted }]} />
             <View style={styles.skelLines}>
-              <View style={[styles.skelBar, { width: idx % 2 === 0 ? '68%' : '56%' }]} />
-              <View style={[styles.skelBarSm, { width: '42%' }]} />
+              <View style={[styles.skelBar, { width: idx % 2 === 0 ? '68%' : '56%', backgroundColor: colors.surfaceMuted }]} />
+              <View style={[styles.skelBarSm, { width: '42%', backgroundColor: colors.surfaceMuted }]} />
             </View>
-            <View style={styles.skelPill} />
+            <View style={[styles.skelPill, { backgroundColor: colors.surfaceMuted }]} />
           </View>
-          <View style={[styles.skelBarSm, { width: '88%' }]} />
+          <View style={[styles.skelBarSm, { width: '88%', backgroundColor: colors.surfaceMuted }]} />
         </Animated.View>
       ))}
     </View>
@@ -227,10 +244,8 @@ const styles = StyleSheet.create({
   },
   fullCard: {
     alignItems: 'center',
-    backgroundColor: Palette.surfaceCard,
     borderRadius: Radius.xl,
     borderWidth: 1,
-    borderColor: Palette.outlineVariant,
     paddingHorizontal: Spacing.xxl,
     paddingVertical: Spacing.xl,
     gap: Spacing.sm,
@@ -258,7 +273,6 @@ const styles = StyleSheet.create({
     left: 10,
     right: 12,
     height: 2,
-    backgroundColor: Palette.outlineVariant,
     borderRadius: 1,
   },
   dashOverlay: {
@@ -272,7 +286,6 @@ const styles = StyleSheet.create({
     width: 6,
     height: 2,
     borderRadius: 1,
-    backgroundColor: Palette.outline,
   },
   originPinWrap: {
     width: 14,
@@ -292,7 +305,6 @@ const styles = StyleSheet.create({
     height: 8,
     borderRadius: 4,
     borderWidth: 1.5,
-    borderColor: Palette.surfaceCard,
   },
   vehiclePill: {
     position: 'absolute',
@@ -315,29 +327,24 @@ const styles = StyleSheet.create({
   fullLabel: {
     fontFamily: FontFamily.semiBold,
     fontSize: 14,
-    color: Palette.onSurface,
     textAlign: 'center',
   },
   inlineLabel: {
     fontFamily: FontFamily.semiBold,
     fontSize: 12,
-    color: Palette.onSurfaceVariant,
     textAlign: 'center',
   },
   sublabel: {
     fontFamily: FontFamily.regular,
     fontSize: 12,
-    color: Palette.onSurfaceVariant,
     textAlign: 'center',
   },
   skelList: {
     gap: Spacing.md,
   },
   skelCard: {
-    backgroundColor: Palette.surfaceCard,
     borderRadius: Radius.lg,
     borderWidth: 1,
-    borderColor: Palette.outlineVariant,
     padding: Spacing.md,
     gap: Spacing.sm,
   },
@@ -350,7 +357,6 @@ const styles = StyleSheet.create({
     width: 42,
     height: 42,
     borderRadius: 21,
-    backgroundColor: Palette.surfaceMuted,
   },
   skelLines: {
     flex: 1,
@@ -359,17 +365,14 @@ const styles = StyleSheet.create({
   skelBar: {
     height: 12,
     borderRadius: 6,
-    backgroundColor: Palette.surfaceMuted,
   },
   skelBarSm: {
     height: 9,
     borderRadius: 5,
-    backgroundColor: Palette.surfaceMuted,
   },
   skelPill: {
     width: 48,
     height: 20,
     borderRadius: 10,
-    backgroundColor: Palette.surfaceMuted,
   },
 });

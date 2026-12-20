@@ -1,6 +1,6 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import { router } from 'expo-router';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -14,7 +14,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { RouteMapView } from '@/components/ui/RouteMapView';
-import { FontFamily, Palette, Radius, Shadow, Spacing } from '@/constants/theme';
+import { FontFamily, AppPalette, Radius, Shadow, Spacing } from '@/constants/theme';
+import { useTheme } from '@/providers/ThemeProvider';
 import { usePublish } from '@/providers/PublishProvider';
 import { computeAlternativeRoutes } from '@/services/location-search';
 import { safeBack } from '@/utils/navigation';
@@ -29,6 +30,8 @@ function formatDuration(minutes: number): string {
 }
 
 export default function PublishStep1Screen() {
+  const { colors: Palette } = useTheme();
+  const styles = useMemo(() => makeStyles(Palette), [Palette]);
   const {
     selectedVehicle,
     originPoint,
@@ -262,7 +265,7 @@ export default function PublishStep1Screen() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (Palette: AppPalette) => StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: Palette.surface },
   mapWrap: { height: 320, position: 'relative', backgroundColor: Palette.surfaceMuted },
   floatingHeader: {

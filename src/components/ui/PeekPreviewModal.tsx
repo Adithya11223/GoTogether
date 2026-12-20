@@ -10,7 +10,8 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
-import { FontFamily, Palette, Radius, Shadow, Spacing } from '@/constants/theme';
+import { FontFamily, Radius, Spacing } from '@/constants/theme';
+import { useTheme } from '@/providers/ThemeProvider';
 import { hapticLight } from '@/utils/haptics';
 
 export interface PeekAction {
@@ -41,6 +42,7 @@ export function PeekPreviewModal({
   children,
   actions,
 }: PeekPreviewModalProps) {
+  const { colors } = useTheme();
   const backdropOpacity = useSharedValue(0);
   const cardScale = useSharedValue(0.93);
   const cardOpacity = useSharedValue(0);
@@ -50,19 +52,29 @@ export function PeekPreviewModal({
   useEffect(() => {
     if (visible) {
       backdropOpacity.set(
-        withTiming(1, { duration: 190, easing: EASE_OUT, reduceMotion: ReduceMotion.System })
+        withTiming(1, { duration: 160, easing: EASE_OUT, reduceMotion: ReduceMotion.System })
       );
       cardOpacity.set(
-        withTiming(1, { duration: 170, easing: EASE_OUT, reduceMotion: ReduceMotion.System })
+        withTiming(1, { duration: 150, easing: EASE_OUT, reduceMotion: ReduceMotion.System })
       );
       cardScale.set(
-        withSpring(1, { duration: 320, dampingRatio: 0.78, reduceMotion: ReduceMotion.System })
+        withSpring(1, {
+          duration: 240,
+          dampingRatio: 0.92,
+          overshootClamping: true,
+          reduceMotion: ReduceMotion.System,
+        })
       );
       menuOpacity.set(
-        withTiming(1, { duration: 220, easing: EASE_OUT, reduceMotion: ReduceMotion.System })
+        withTiming(1, { duration: 180, easing: EASE_OUT, reduceMotion: ReduceMotion.System })
       );
       menuTranslateY.set(
-        withSpring(0, { duration: 320, dampingRatio: 0.82, reduceMotion: ReduceMotion.System })
+        withSpring(0, {
+          duration: 240,
+          dampingRatio: 0.92,
+          overshootClamping: true,
+          reduceMotion: ReduceMotion.System,
+        })
       );
     } else {
       backdropOpacity.set(0);
@@ -102,12 +114,22 @@ export function PeekPreviewModal({
         </Animated.View>
 
         <View style={styles.content} pointerEvents="box-none">
-          <Animated.View style={[styles.previewCard, Shadow.nav, cardStyle]}>
+          <Animated.View
+            style={[
+              styles.previewCard,
+              { backgroundColor: colors.surfaceCard, borderColor: colors.outlineVariant },
+              cardStyle,
+            ]}>
             {children}
           </Animated.View>
 
           {actions.length > 0 ? (
-            <Animated.View style={[styles.menuCard, Shadow.nav, menuStyle]}>
+            <Animated.View
+              style={[
+                styles.menuCard,
+                { backgroundColor: colors.surfaceCard, borderColor: colors.outlineVariant },
+                menuStyle,
+              ]}>
               {actions.map((action, idx) => (
                 <Pressable
                   key={action.label}
@@ -118,20 +140,20 @@ export function PeekPreviewModal({
                   }}
                   style={({ pressed }) => [
                     styles.menuRow,
-                    idx > 0 && styles.menuBorder,
-                    pressed && styles.menuPressed,
+                    idx > 0 && [styles.menuBorder, { borderTopColor: colors.outlineVariant }],
+                    pressed && { backgroundColor: colors.surfaceMuted },
                   ]}>
                   <Text
                     style={[
                       styles.menuLabel,
-                      action.destructive && styles.menuLabelDestructive,
+                      { color: action.destructive ? colors.error : colors.onSurface },
                     ]}>
                     {action.label}
                   </Text>
                   <MaterialIcons
                     name={action.icon}
                     size={19}
-                    color={action.destructive ? Palette.error : Palette.onSurface}
+                    color={action.destructive ? colors.error : colors.onSurface}
                   />
                 </Pressable>
               ))}
@@ -162,10 +184,8 @@ const styles = StyleSheet.create({
     alignItems: 'stretch',
   },
   previewCard: {
-    backgroundColor: Palette.surfaceCard,
     borderRadius: Radius.xl,
     borderWidth: 1,
-    borderColor: Palette.outlineVariant,
     overflow: 'hidden',
     padding: Spacing.lg,
     gap: Spacing.sm,
@@ -174,10 +194,8 @@ const styles = StyleSheet.create({
     alignSelf: 'flex-start',
     minWidth: 230,
     maxWidth: '88%',
-    backgroundColor: Palette.surfaceCard,
     borderRadius: Radius.lg,
     borderWidth: 1,
-    borderColor: Palette.outlineVariant,
     overflow: 'hidden',
   },
   menuRow: {
@@ -190,18 +208,10 @@ const styles = StyleSheet.create({
   },
   menuBorder: {
     borderTopWidth: 1,
-    borderTopColor: Palette.outlineVariant,
-  },
-  menuPressed: {
-    backgroundColor: Palette.surfaceMuted,
   },
   menuLabel: {
     fontFamily: FontFamily.semiBold,
     fontSize: 15,
-    color: Palette.onSurface,
-  },
-  menuLabelDestructive: {
-    color: Palette.error,
   },
   dismissHint: {
     alignSelf: 'center',

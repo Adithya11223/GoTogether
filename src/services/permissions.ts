@@ -1,9 +1,10 @@
 import Constants, { ExecutionEnvironment } from 'expo-constants';
 import * as ImagePicker from 'expo-image-picker';
 import * as Location from 'expo-location';
+import * as Notifications from 'expo-notifications';
 import { Alert, Linking, PermissionsAndroid, Platform } from 'react-native';
 
-export type PermissionKey = 'location' | 'photos' | 'camera' | 'microphone';
+export type PermissionKey = 'notifications' | 'location' | 'photos' | 'camera' | 'microphone';
 
 export type PermissionStatus = 'granted' | 'denied' | 'undetermined' | 'unavailable';
 
@@ -17,10 +18,18 @@ export interface PermissionItemMeta {
   title: string;
   subtitle: string;
   reason: string;
-  icon: 'my-location' | 'photo-library' | 'photo-camera' | 'mic';
+  icon: 'notifications' | 'my-location' | 'photo-library' | 'photo-camera' | 'mic';
 }
 
 export const APP_PERMISSION_ITEMS: PermissionItemMeta[] = [
+  {
+    key: 'notifications',
+    title: 'Notifications',
+    subtitle: 'Booking, OTP, chat & call banners on lock screen',
+    reason:
+      'GoTogether sends real-time notifications to your Notification Center and Lock Screen for confirmed bookings, boarding OTPs, pool chat messages, and incoming Private ID calls.',
+    icon: 'notifications',
+  },
   {
     key: 'location',
     title: 'Location',
@@ -114,6 +123,22 @@ async function queryWebPermission(name: string): Promise<PermissionInfo | null> 
 
 export async function checkPermissionInfo(key: PermissionKey): Promise<PermissionInfo> {
   try {
+    if (key === 'notifications') {
+      if (Platform.OS === 'web') {
+        const webRes = await queryWebPermission('notifications');
+        return webRes ?? { status: 'undetermined', canAskAgain: true };
+      }
+      const res = await Notifications.getPermissionsAsync();
+      return {
+        status: res.granted
+          ? 'granted'
+          : res.status === 'undetermined'
+            ? 'undetermined'
+            : 'denied',
+        canAskAgain: res.canAskAgain ?? true,
+      };
+    }
+
     if (key === 'location') {
       const webRes = await queryWebPermission('geolocation');
       if (webRes) return webRes;
@@ -179,13 +204,14 @@ export async function checkPermissionInfo(key: PermissionKey): Promise<Permissio
 }
 
 export async function checkAllPermissions(): Promise<Record<PermissionKey, PermissionInfo>> {
-  const [location, photos, camera, microphone] = await Promise.all([
+  const [notifications, location, photos, camera, microphone] = await Promise.all([
+    checkPermissionInfo('notifications'),
     checkPermissionInfo('location'),
     checkPermissionInfo('photos'),
     checkPermissionInfo('camera'),
     checkPermissionInfo('microphone'),
   ]);
-  return { location, photos, camera, microphone };
+  return { notifications, location, photos, camera, microphone };
 }
 
 export async function requestOsPermission(
@@ -198,6 +224,20 @@ export async function requestOsPermission(
 
     if (current.status === 'denied' && !current.canAskAgain) {
       if (!options?.silent) showBlockedAlert(key);
+      return false;
+    }
+
+    if (key === 'notifications') {
+      if (Platform.OS === 'web') {
+        if (typeof Notification !== 'undefined' && Notification.requestPermission) {
+          const perm = await Notification.requestPermission();
+          return perm === 'granted';
+        }
+        return false;
+      }
+      const res = await Notifications.requestPermissionsAsync();
+      if (res.granted) return true;
+      if (!options?.silent && !res.canAskAgain) showBlockedAlert('notifications');
       return false;
     }
 

@@ -1,7 +1,8 @@
 import React from 'react';
 import { Pressable, StyleProp, StyleSheet, Text, ViewStyle } from 'react-native';
 
-import { FontFamily, Palette, Radius } from '@/constants/theme';
+import { FontFamily, Radius } from '@/constants/theme';
+import { useTheme } from '@/providers/ThemeProvider';
 
 interface SecondaryButtonProps {
   label: string;
@@ -24,6 +25,7 @@ export function SecondaryButton({
   style,
   accessibilityLabel,
 }: SecondaryButtonProps) {
+  const { colors } = useTheme();
   return (
     <Pressable
       onPress={onPress}
@@ -32,13 +34,16 @@ export function SecondaryButton({
       accessibilityLabel={accessibilityLabel ?? label}
       style={({ pressed }) => [
         styles.button,
-        muted ? styles.muted : styles.card,
+        {
+          backgroundColor: muted ? colors.surfaceMuted : colors.surfaceCard,
+          borderColor: colors.outlineVariant,
+        },
         disabled && styles.disabled,
         pressed && !disabled && styles.pressed,
         style,
       ]}>
       {leftIcon}
-      <Text style={styles.label}>{label}</Text>
+      <Text style={[styles.label, { color: colors.onSurface }]}>{label}</Text>
       {rightIcon}
     </Pressable>
   );
@@ -55,19 +60,11 @@ const styles = StyleSheet.create({
     paddingVertical: 13,
     borderRadius: Radius.full,
     borderWidth: 1,
-    borderColor: Palette.outlineVariant,
-  },
-  card: {
-    backgroundColor: Palette.surfaceCard,
-  },
-  muted: {
-    backgroundColor: Palette.surfaceMuted,
   },
   label: {
     fontFamily: FontFamily.semiBold,
     fontSize: 15,
     lineHeight: 20,
-    color: Palette.onSurface,
   },
   pressed: {
     opacity: 0.88,

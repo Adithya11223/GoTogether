@@ -1,7 +1,7 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import { router, useLocalSearchParams } from 'expo-router';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -20,7 +20,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
-import { FontFamily, Palette, Radius, Shadow, Spacing } from '@/constants/theme';
+import { FontFamily, AppPalette, Radius, Shadow, Spacing } from '@/constants/theme';
+import { useTheme } from '@/providers/ThemeProvider';
 import { useAuth } from '@/providers/AuthProvider';
 import { usePublish } from '@/providers/PublishProvider';
 import { ensurePermission } from '@/services/permissions';
@@ -28,6 +29,8 @@ import { uploadImageAsync } from '@/services/storage';
 import { addVehicle, getVehicleById, updateVehicle } from '@/services/users';
 import { VehicleType } from '@/types/models';
 import { getFriendlyFirebaseError } from '@/utils/error-messages';
+import { hapticSuccess } from '@/utils/haptics';
+import { useAppSound } from '@/utils/sounds';
 import { formatZodError, vehicleSchema } from '@/utils/validators';
 
 const CAR_CAPACITIES = [
@@ -40,6 +43,9 @@ const CAR_CAPACITIES = [
 const COMFORT_OPTIONS = ['AC Cabin', 'Boot Space', 'No Smoking', 'Pets Allowed'];
 
 export default function AddVehicleScreen() {
+  const { colors: Palette } = useTheme();
+  const styles = useMemo(() => makeStyles(Palette), [Palette]);
+  const playSaved = useAppSound('itemSaved');
   const { vehicleId } = useLocalSearchParams<{ vehicleId?: string }>();
   const isEditing = Boolean(vehicleId);
   const { user } = useAuth();
@@ -196,6 +202,8 @@ export default function AddVehicleScreen() {
           photoURL: uploadedPhotoURL,
         });
         setSelectedVehicle(updated);
+        hapticSuccess();
+        playSaved();
         Alert.alert(
           'Vehicle updated',
           `${updated.make} ${updated.model} changes are saved${isOnActiveRide ? ' and synced to your active ride.' : '.'}`,
@@ -209,6 +217,8 @@ export default function AddVehicleScreen() {
         });
 
         setSelectedVehicle(saved);
+        hapticSuccess();
+        playSaved();
         Alert.alert('Vehicle added', `${saved.make} ${saved.model} is saved and ready to publish.`, [
           { text: 'OK', onPress: () => router.back() },
         ]);
@@ -619,7 +629,7 @@ export default function AddVehicleScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (Palette: AppPalette) => StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: Palette.surface },
   flex: { flex: 1 },
   rcBadge: {

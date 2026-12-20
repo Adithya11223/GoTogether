@@ -17,8 +17,10 @@ import { IosScrollView } from '@/components/ui/IosScrollView';
 import { PeekPreviewModal } from '@/components/ui/PeekPreviewModal';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { SeatPositionBadge } from '@/components/ui/SeatPositionBadge';
-import { FontFamily, Palette, Radius, Shadow, Spacing } from '@/constants/theme';
+import { ThemeToggleButton } from '@/components/ui/ThemeToggleButton';
+import { AppPalette, FontFamily, Radius, Shadow, Spacing } from '@/constants/theme';
 import { useAuth } from '@/providers/AuthProvider';
+import { useTheme } from '@/providers/ThemeProvider';
 import {
   getRecentMessages,
   markConversationRead,
@@ -53,6 +55,8 @@ interface RideChatGroup {
 }
 
 export default function ChatTabScreen() {
+  const { colors: Palette } = useTheme();
+  const styles = useMemo(() => makeStyles(Palette), [Palette]);
   const { user } = useAuth();
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [rideSeats, setRideSeats] = useState<Record<string, RideSeatLookup>>({});
@@ -188,9 +192,12 @@ export default function ChatTabScreen() {
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top']}>
-      <View style={styles.header}>
-        <Text style={styles.title}>Messages</Text>
-        <Text style={styles.subtitle}>Private GoTogether ID chats by ride</Text>
+      <View style={[styles.header, { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }]}>
+        <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
+          <Text style={styles.title}>Messages</Text>
+          <Text style={styles.subtitle}>Private GoTogether ID chats by ride</Text>
+        </View>
+        <ThemeToggleButton size={38} />
       </View>
 
       {!user ? (
@@ -731,7 +738,7 @@ export default function ChatTabScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (Palette: AppPalette) => StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: Palette.surface },
   header: { paddingHorizontal: Spacing.pageX, paddingTop: Spacing.lg, paddingBottom: Spacing.md, gap: 2 },
   title: { fontFamily: FontFamily.bold, fontSize: 24, color: Palette.onSurface },

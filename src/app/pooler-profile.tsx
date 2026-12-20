@@ -1,7 +1,7 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import { formatDistanceToNow } from 'date-fns';
 import { useLocalSearchParams } from 'expo-router';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -9,13 +9,16 @@ import { Avatar } from '@/components/ui/Avatar';
 import { ErrorStateCard } from '@/components/ui/ErrorStateCard';
 import { GoTogetherLoader } from '@/components/ui/GoTogetherLoader';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
-import { FontFamily, Palette, Radius, Shadow, Spacing } from '@/constants/theme';
+import { AppPalette, FontFamily, Radius, Shadow, Spacing } from '@/constants/theme';
+import { useTheme } from '@/providers/ThemeProvider';
 import { getUserReviews } from '@/services/reviews';
 import { getUserProfile, getUserVehicles } from '@/services/users';
 import { Review, UserProfile, Vehicle } from '@/types/models';
 import { logError } from '@/utils/errors';
 
 export default function PoolerProfileScreen() {
+  const { colors: Palette } = useTheme();
+  const styles = useMemo(() => makeStyles(Palette), [Palette]);
   const { uid } = useLocalSearchParams<{ uid?: string }>();
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
@@ -234,7 +237,7 @@ export default function PoolerProfileScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (Palette: AppPalette) => StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: Palette.surface },
   flex: { flex: 1 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },

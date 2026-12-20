@@ -3,7 +3,8 @@ import { Href } from 'expo-router';
 import React from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { FontFamily, Palette, Radius, Spacing } from '@/constants/theme';
+import { FontFamily, Radius, Spacing } from '@/constants/theme';
+import { useTheme } from '@/providers/ThemeProvider';
 import { safeBack } from '@/utils/navigation';
 
 interface ScreenHeaderProps {
@@ -23,6 +24,7 @@ export function ScreenHeader({
   fallbackHref = '/(tabs)',
   rightElement,
 }: ScreenHeaderProps) {
+  const { colors } = useTheme();
   const handleBack = () => {
     if (onBack) {
       onBack();
@@ -32,21 +34,29 @@ export function ScreenHeader({
   };
 
   return (
-    <View style={styles.header}>
+    <View
+      style={[
+        styles.header,
+        { backgroundColor: colors.surface, borderBottomColor: colors.outlineVariant },
+      ]}>
       <View style={styles.left}>
         <Pressable
           onPress={handleBack}
           accessibilityRole="button"
           accessibilityLabel="Go back"
-          style={({ pressed }) => [styles.backButton, pressed && styles.pressed]}>
-          <MaterialIcons name="arrow-back" size={20} color={Palette.onSurface} />
+          style={({ pressed }) => [
+            styles.backButton,
+            { backgroundColor: colors.surfaceCard, borderColor: colors.outlineVariant },
+            pressed && styles.pressed,
+          ]}>
+          <MaterialIcons name="arrow-back" size={20} color={colors.onSurface} />
         </Pressable>
         <View style={styles.titleBlock}>
-          <Text style={styles.title} numberOfLines={1}>
+          <Text style={[styles.title, { color: colors.onSurface }]} numberOfLines={1}>
             {title}
           </Text>
           {subtitle ? (
-            <Text style={styles.subtitle} numberOfLines={1}>
+            <Text style={[styles.subtitle, { color: colors.onSurfaceVariant }]} numberOfLines={1}>
               {subtitle}
             </Text>
           ) : null}
@@ -56,7 +66,11 @@ export function ScreenHeader({
       {rightElement ? (
         rightElement
       ) : showLogo ? (
-        <View style={styles.logoWrap}>
+        <View
+          style={[
+            styles.logoWrap,
+            { backgroundColor: colors.surfaceCard, borderColor: colors.outlineVariant },
+          ]}>
           <Image
             source={require('@/assets/images/gotogether-logo.jpg')}
             style={styles.logo}
@@ -76,9 +90,7 @@ const styles = StyleSheet.create({
     gap: Spacing.sm,
     paddingHorizontal: Spacing.pageX,
     paddingVertical: Spacing.md,
-    backgroundColor: Palette.surface,
     borderBottomWidth: 1,
-    borderBottomColor: Palette.outlineVariant,
   },
   left: {
     flex: 1,
@@ -91,9 +103,7 @@ const styles = StyleSheet.create({
     width: 40,
     height: 40,
     borderRadius: Radius.full,
-    backgroundColor: Palette.surfaceCard,
     borderWidth: 1,
-    borderColor: Palette.outlineVariant,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -105,21 +115,17 @@ const styles = StyleSheet.create({
     fontFamily: FontFamily.semiBold,
     fontSize: 17,
     lineHeight: 22,
-    color: Palette.onSurface,
   },
   subtitle: {
     fontFamily: FontFamily.regular,
     fontSize: 12,
     lineHeight: 16,
-    color: Palette.onSurfaceVariant,
   },
   logoWrap: {
     width: 40,
     height: 40,
     borderRadius: Radius.md,
-    backgroundColor: Palette.surfaceCard,
     borderWidth: 1,
-    borderColor: Palette.outlineVariant,
     overflow: 'hidden',
     alignItems: 'center',
     justifyContent: 'center',

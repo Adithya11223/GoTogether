@@ -31,6 +31,8 @@ export interface UserProfile {
   trustedContacts?: TrustedContact[];
   liveTripSharingEnabled?: boolean;
   ridePreferences?: string[];
+  expoPushToken?: string;
+  expoPushPlatform?: 'ios' | 'android' | 'web';
   appSettings?: {
     defaultBikePool?: boolean;
     otpAlerts?: boolean;

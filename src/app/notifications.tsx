@@ -1,7 +1,7 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import { formatDistanceToNow } from 'date-fns';
 import { Href, router } from 'expo-router';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   Pressable,
@@ -16,8 +16,10 @@ import { GoTogetherLoader, SkeletonCardList } from '@/components/ui/GoTogetherLo
 import { IosScrollView } from '@/components/ui/IosScrollView';
 import { PeekPreviewModal } from '@/components/ui/PeekPreviewModal';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
-import { FontFamily, Palette, Radius, Shadow, Spacing } from '@/constants/theme';
+import { SegmentedControl } from '@/components/ui/SegmentedControl';
+import { AppPalette, FontFamily, Radius, Shadow, Spacing } from '@/constants/theme';
 import { useAuth } from '@/providers/AuthProvider';
+import { useTheme } from '@/providers/ThemeProvider';
 import {
   clearAllNotifications,
   deleteNotification,
@@ -41,7 +43,7 @@ function formatCompactTime(ts: number): string {
   return formatDistanceToNow(new Date(ts), { addSuffix: false });
 }
 
-function getVisuals(type: string, category: AppNotification['category']) {
+function getVisuals(type: string, category: AppNotification['category'], Palette: AppPalette) {
   if (type === 'ride_cancelled' || type === 'booking_cancelled' || type === 'booking_rejected') {
     return {
       icon: 'cancel' as const,
@@ -85,6 +87,8 @@ function getVisuals(type: string, category: AppNotification['category']) {
 }
 
 export default function NotificationsScreen() {
+  const { colors: Palette, isDark } = useTheme();
+  const styles = useMemo(() => makeStyles(Palette, isDark), [Palette, isDark]);
   const { user, profile } = useAuth();
   const [items, setItems] = useState<AppNotification[]>([]);
   const [filter, setFilter] = useState<'all' | 'trips' | 'alerts'>('all');
@@ -224,21 +228,16 @@ export default function NotificationsScreen() {
 
       {user ? (
         <View style={styles.tabsWrap}>
-          <View style={styles.tabsBar}>
-            {(['all', 'trips', 'alerts'] as const).map((tab) => {
-              const active = filter === tab;
-              return (
-                <Pressable
-                  key={tab}
-                  onPress={() => setFilter(tab)}
-                  style={[styles.tabBtn, active && styles.tabBtnActive]}>
-                  <Text style={[styles.tabText, active && styles.tabTextActive]}>
-                    {tab === 'all' ? 'All' : tab === 'trips' ? 'Trips' : 'Alerts'}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
+          <SegmentedControl<'all' | 'trips' | 'alerts'>
+            value={filter}
+            onChange={setFilter}
+            compact
+            options={[
+              { id: 'all', label: 'All' },
+              { id: 'trips', label: 'Trips' },
+              { id: 'alerts', label: 'Alerts' },
+            ]}
+          />
           {items.length > 0 ? (
             <View style={styles.actionBar}>
               <Text style={styles.actionHint}>Hold any alert to preview • Delete is inbox-only</Text>
@@ -309,7 +308,7 @@ export default function NotificationsScreen() {
           </View>
         ) : (
           visibleItems.map((item) => {
-            const visual = getVisuals(item.type, item.category);
+            const visual = getVisuals(item.type, item.category, Palette);
             return (
               <Pressable
                 key={item.id}
@@ -408,7 +407,7 @@ export default function NotificationsScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (Palette: AppPalette, isDark: boolean) => StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: Palette.surface },
   markAllBtn: {
     paddingHorizontal: Spacing.sm,
@@ -506,7 +505,7 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
   },
   itemCardUnread: {
-    backgroundColor: '#EDF7F6',
+    backgroundColor: isDark ? '#132B29' : '#EDF7F6',
     borderColor: Palette.outlineVariant,
     borderLeftWidth: 4,
     borderLeftColor: Palette.primary,

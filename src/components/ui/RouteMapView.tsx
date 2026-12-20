@@ -2,7 +2,8 @@ import React, { useMemo } from 'react';
 import { StyleProp, StyleSheet, View, ViewStyle } from 'react-native';
 import { WebView, WebViewMessageEvent } from 'react-native-webview';
 
-import { Palette } from '@/constants/theme';
+import { AppPalette } from '@/constants/theme';
+import { useTheme } from '@/providers/ThemeProvider';
 import { LocationPoint } from '@/types/models';
 import { decodePolyline } from '@/utils/ride-matching';
 
@@ -34,6 +35,8 @@ export function RouteMapView({
   style,
   interactive = true,
 }: RouteMapViewProps) {
+  const { colors: Palette } = useTheme();
+  const styles = useMemo(() => makeStyles(Palette), [Palette]);
   const html = useMemo(() => {
     const decodedRoutes = routes.map((route) => ({
       id: route.id,
@@ -160,7 +163,7 @@ export function RouteMapView({
   </script>
 </body>
 </html>`;
-  }, [origin, destination, routes, activeRouteId, interactive]);
+  }, [origin, destination, routes, activeRouteId, interactive, Palette.primary]);
 
   const handleMessage = (event: WebViewMessageEvent) => {
     if (!onSelectRoute) return;
@@ -189,7 +192,7 @@ export function RouteMapView({
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (Palette: AppPalette) => StyleSheet.create({
   container: {
     flex: 1,
     overflow: 'hidden',

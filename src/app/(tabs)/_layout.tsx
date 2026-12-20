@@ -6,7 +6,7 @@ import { BottomTabBar } from '@/components/ui/BottomTabBar';
 export default function TabsLayout() {
   return (
     <Tabs
-      screenOptions={{ headerShown: false }}
+      screenOptions={{ headerShown: false, animation: 'none' }}
       tabBar={(props) => <BottomTabBar {...props} />}>
       <Tabs.Screen name="index" options={{ title: 'Explore' }} />
       <Tabs.Screen name="trips" options={{ title: 'Trips' }} />

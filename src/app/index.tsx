@@ -1,12 +1,15 @@
 import { Redirect } from 'expo-router';
-import React from 'react';
+import React, { useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { GoTogetherLoader } from '@/components/ui/GoTogetherLoader';
-import { Palette } from '@/constants/theme';
+import { AppPalette } from '@/constants/theme';
+import { useTheme } from '@/providers/ThemeProvider';
 import { useAuth } from '@/providers/AuthProvider';
 
 export default function EntryGate() {
+  const { colors: Palette } = useTheme();
+  const styles = useMemo(() => makeStyles(Palette), [Palette]);
   const { user, isGuest, isLoading } = useAuth();
 
   if (isLoading) {
@@ -28,7 +31,7 @@ export default function EntryGate() {
   return <Redirect href="/landing" />;
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (Palette: AppPalette) => StyleSheet.create({
   loader: {
     flex: 1,
     alignItems: 'center',

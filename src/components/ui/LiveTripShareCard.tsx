@@ -1,10 +1,11 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import { formatDistanceToNow } from 'date-fns';
 import { router } from 'expo-router';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useRef, useState, useMemo } from 'react';
 import { ActivityIndicator, Alert, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { FontFamily, Palette, Radius, Shadow, Spacing } from '@/constants/theme';
+import { FontFamily, AppPalette, Radius, Shadow, Spacing } from '@/constants/theme';
+import { useTheme } from '@/providers/ThemeProvider';
 import { useAuth } from '@/providers/AuthProvider';
 import {
   getActiveLiveTripShare,
@@ -38,6 +39,8 @@ export function LiveTripShareCard({
   ownerRole,
   bookingId,
 }: LiveTripShareCardProps) {
+  const { colors: Palette, isDark } = useTheme();
+  const styles = useMemo(() => makeStyles(Palette, isDark), [Palette, isDark]);
   const { profile } = useAuth();
   const [share, setShare] = useState<LiveTripShare | null>(null);
   const [busy, setBusy] = useState(false);
@@ -238,7 +241,7 @@ export function LiveTripShareCard({
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (Palette: AppPalette, isDark: boolean) => StyleSheet.create({
   card: {
     backgroundColor: Palette.surfaceCard,
     borderRadius: Radius.lg,
@@ -248,7 +251,7 @@ const styles = StyleSheet.create({
     gap: Spacing.md,
   },
   cardActive: {
-    backgroundColor: '#EDF7F6',
+    backgroundColor: isDark ? '#132B29' : '#EDF7F6',
     borderLeftWidth: 4,
     borderLeftColor: Palette.success,
     elevation: 0,

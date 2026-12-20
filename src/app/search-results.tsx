@@ -1,7 +1,7 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import { addDays, endOfDay, format, startOfDay, subDays } from 'date-fns';
 import { router } from 'expo-router';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useMemo, useEffect, useState } from 'react';
 import {
   Pressable,
   RefreshControl,
@@ -20,8 +20,9 @@ import { PeekPreviewModal } from '@/components/ui/PeekPreviewModal';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { RideCard } from '@/components/ui/RideCard';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
-import { FontFamily, Palette, Radius, Shadow, Spacing } from '@/constants/theme';
+import { AppPalette, FontFamily, Radius, Shadow, Spacing } from '@/constants/theme';
 import { useSearch } from '@/providers/SearchProvider';
+import { useTheme } from '@/providers/ThemeProvider';
 import { searchRankedRides } from '@/services/rides';
 import { getUserProfile } from '@/services/users';
 import type { Ride } from '@/types/models';
@@ -43,6 +44,8 @@ const FILTER_CHIPS: { key: ChipKey; label: string }[] = [
 ];
 
 export default function SearchResultsScreen() {
+  const { colors: Palette } = useTheme();
+  const styles = useMemo(() => makeStyles(Palette), [Palette]);
   const {
     origin,
     destination,
@@ -358,7 +361,7 @@ export default function SearchResultsScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (Palette: AppPalette) => StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: Palette.surface,

@@ -1,4 +1,43 @@
-export const Palette = {
+export interface AppPalette {
+  primary: string;
+  onPrimary: string;
+  primaryContainer: string;
+  onPrimaryContainer: string;
+  mintHighlight: string;
+
+  amberBike: string;
+  onAmberBike: string;
+  amberContainer: string;
+  onAmberContainer: string;
+
+  surface: string;
+  onSurface: string;
+  surfaceCard: string;
+  onSurfaceCard: string;
+  surfaceMuted: string;
+  onSurfaceMuted: string;
+  onSurfaceVariant: string;
+
+  outline: string;
+  outlineVariant: string;
+
+  success: string;
+  onSuccess: string;
+  successContainer: string;
+  onSuccessContainer: string;
+
+  warning: string;
+  onWarning: string;
+  warningContainer: string;
+  onWarningContainer: string;
+
+  error: string;
+  onError: string;
+  errorContainer: string;
+  onErrorContainer: string;
+}
+
+export const LightPalette: AppPalette = {
   primary: '#006A62',
   onPrimary: '#FFFFFF',
   primaryContainer: '#D8F6EF',
@@ -35,22 +74,64 @@ export const Palette = {
   onError: '#FFFFFF',
   errorContainer: '#FFEDEA',
   onErrorContainer: '#690005',
-} as const;
+};
+
+export const DarkPalette: AppPalette = {
+  primary: '#14B8A6',
+  onPrimary: '#042622',
+  primaryContainer: '#0E3B37',
+  onPrimaryContainer: '#B7F4E8',
+  mintHighlight: '#34D399',
+
+  amberBike: '#FBBF24',
+  onAmberBike: '#291700',
+  amberContainer: '#3B2A0C',
+  onAmberContainer: '#FDE68A',
+
+  surface: '#0B1316',
+  onSurface: '#F1F5F9',
+  surfaceCard: '#141F24',
+  onSurfaceCard: '#F1F5F9',
+  surfaceMuted: '#1E2C33',
+  onSurfaceMuted: '#DCE6E4',
+  onSurfaceVariant: '#9BB0AC',
+
+  outline: '#3A4D4A',
+  outlineVariant: '#26363B',
+
+  success: '#10B981',
+  onSuccess: '#04261A',
+  successContainer: '#0B3A29',
+  onSuccessContainer: '#A7F3D0',
+
+  warning: '#F59E0B',
+  onWarning: '#291700',
+  warningContainer: '#3B2A0C',
+  onWarningContainer: '#FDE68A',
+
+  error: '#F87171',
+  onError: '#2A0808',
+  errorContainer: '#3F1417',
+  onErrorContainer: '#FECACA',
+};
+
+/** Default light palette export (backwards compatible across screens). */
+export const Palette = LightPalette;
 
 export const Colors = {
   light: {
-    text: Palette.onSurface,
-    background: Palette.surface,
-    backgroundElement: Palette.surfaceMuted,
-    backgroundSelected: Palette.primaryContainer,
-    textSecondary: Palette.onSurfaceVariant,
+    text: LightPalette.onSurface,
+    background: LightPalette.surface,
+    backgroundElement: LightPalette.surfaceMuted,
+    backgroundSelected: LightPalette.primaryContainer,
+    textSecondary: LightPalette.onSurfaceVariant,
   },
   dark: {
-    text: '#FFFFFF',
-    background: '#0B1316',
-    backgroundElement: '#162226',
-    backgroundSelected: '#004A44',
-    textSecondary: '#B2C4C0',
+    text: DarkPalette.onSurface,
+    background: DarkPalette.surface,
+    backgroundElement: DarkPalette.surfaceMuted,
+    backgroundSelected: DarkPalette.primaryContainer,
+    textSecondary: DarkPalette.onSurfaceVariant,
   },
 } as const;
 

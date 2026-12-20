@@ -1,7 +1,7 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import { format } from 'date-fns';
 import { router, useLocalSearchParams } from 'expo-router';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
 import {
   Alert,
   Pressable,
@@ -25,10 +25,12 @@ import { IosScrollView } from '@/components/ui/IosScrollView';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { SecondaryButton } from '@/components/ui/SecondaryButton';
-import { FontFamily, Palette, Radius, Shadow, Spacing } from '@/constants/theme';
+import { FontFamily, AppPalette, Radius, Shadow, Spacing } from '@/constants/theme';
+import { useTheme } from '@/providers/ThemeProvider';
 import { cancelBooking, getBookingById, getRideById } from '@/services/rides';
 import { Booking, Ride } from '@/types/models';
 import { hapticLight, hapticWarning } from '@/utils/haptics';
+import { useAppSound } from '@/utils/sounds';
 
 const EASE_OUT = Easing.bezier(0.23, 1, 0.32, 1);
 
@@ -40,6 +42,8 @@ const CANCEL_REASONS = [
 ];
 
 export default function RideCancellationScreen() {
+  const { colors: Palette } = useTheme();
+  const styles = useMemo(() => makeStyles(Palette), [Palette]);
   const { bookingId } = useLocalSearchParams<{ bookingId?: string }>();
   const [booking, setBooking] = useState<Booking | null>(null);
   const [ride, setRide] = useState<Ride | null>(null);
@@ -47,6 +51,7 @@ export default function RideCancellationScreen() {
   const [isLoading, setIsLoading] = useState(Boolean(bookingId));
   const [isCancelling, setIsCancelling] = useState(false);
   const [isCancelledDone, setIsCancelledDone] = useState(false);
+  const playCancel = useAppSound('cancel');
 
   const iconShakeX = useSharedValue(0);
   const iconScale = useSharedValue(0.88);
@@ -55,6 +60,7 @@ export default function RideCancellationScreen() {
   useEffect(() => {
     if (!isCancelledDone) return;
     hapticWarning();
+    playCancel();
     doneOpacity.set(
       withTiming(1, { duration: 220, easing: EASE_OUT, reduceMotion: ReduceMotion.System })
     );
@@ -70,7 +76,7 @@ export default function RideCancellationScreen() {
         withTiming(0, { duration: 60 })
       )
     );
-  }, [isCancelledDone, iconShakeX, iconScale, doneOpacity]);
+  }, [isCancelledDone, playCancel, iconShakeX, iconScale, doneOpacity]);
 
   const cancelIconAnim = useAnimatedStyle(() => ({
     transform: [{ translateX: iconShakeX.get() }, { scale: iconScale.get() }],
@@ -116,7 +122,7 @@ export default function RideCancellationScreen() {
     return (
       <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
         <View style={styles.doneRoot}>
-          <Animated.View style={[styles.doneCard, Shadow.card, doneCardAnim]}>
+          <Animated.View style={[styles.doneCard, doneCardAnim]}>
             <Animated.View style={[styles.cancelHeroIcon, cancelIconAnim]}>
               <MaterialIcons name="close" size={34} color={Palette.error} />
             </Animated.View>
@@ -275,7 +281,7 @@ export default function RideCancellationScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (Palette: AppPalette) => StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: Palette.surface },
   flex: { flex: 1 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },

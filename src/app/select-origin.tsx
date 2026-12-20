@@ -1,7 +1,7 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import * as Location from 'expo-location';
 import { router, useLocalSearchParams } from 'expo-router';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
 import {
   ActivityIndicator,
   Alert,
@@ -16,7 +16,8 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
-import { FontFamily, Palette, Radius, Shadow, Spacing } from '@/constants/theme';
+import { FontFamily, AppPalette, Radius, Shadow, Spacing } from '@/constants/theme';
+import { useTheme } from '@/providers/ThemeProvider';
 import { usePublish } from '@/providers/PublishProvider';
 import { useSearch } from '@/providers/SearchProvider';
 import { isGoogleMapsConfigured, searchPlaces } from '@/services/location-search';
@@ -25,6 +26,8 @@ import { LocationPoint } from '@/types/models';
 import { computeGeohash } from '@/utils/ride-matching';
 
 export default function SelectOriginScreen() {
+  const { colors: Palette } = useTheme();
+  const styles = useMemo(() => makeStyles(Palette), [Palette]);
   const { field, target } = useLocalSearchParams<{
     field?: 'origin' | 'destination';
     target?: 'search' | 'publish';
@@ -405,7 +408,7 @@ export default function SelectOriginScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (Palette: AppPalette) => StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: Palette.surface,

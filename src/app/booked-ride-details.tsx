@@ -1,7 +1,7 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import { format } from 'date-fns';
 import { router, useLocalSearchParams } from 'expo-router';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
 import {
   Alert,
   Image,
@@ -18,7 +18,8 @@ import { LiveTripShareCard } from '@/components/ui/LiveTripShareCard';
 import { RouteMapView } from '@/components/ui/RouteMapView';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { SecondaryButton } from '@/components/ui/SecondaryButton';
-import { FontFamily, Palette, Radius, Shadow, Spacing } from '@/constants/theme';
+import { FontFamily, AppPalette, Radius, Shadow, Spacing } from '@/constants/theme';
+import { useTheme } from '@/providers/ThemeProvider';
 import { useAuth } from '@/providers/AuthProvider';
 import { getOrCreateConversation } from '@/services/chat';
 import { getBookingById, getRideById } from '@/services/rides';
@@ -27,6 +28,8 @@ import { Booking, Ride } from '@/types/models';
 import { logError } from '@/utils/errors';
 
 export default function BookedRideDetailsScreen() {
+  const { colors: Palette } = useTheme();
+  const styles = useMemo(() => makeStyles(Palette), [Palette]);
   const { bookingId } = useLocalSearchParams<{ bookingId?: string }>();
   const { user, profile } = useAuth();
   const [booking, setBooking] = useState<Booking | null>(null);
@@ -287,7 +290,7 @@ export default function BookedRideDetailsScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (Palette: AppPalette) => StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: Palette.surface },
   flex: { flex: 1 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },

@@ -1,7 +1,7 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import { format } from 'date-fns';
 import { router } from 'expo-router';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   Image,
@@ -18,9 +18,12 @@ import { ErrorStateCard } from '@/components/ui/ErrorStateCard';
 import { GoTogetherLoader } from '@/components/ui/GoTogetherLoader';
 import { IosScrollView } from '@/components/ui/IosScrollView';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
-import { FontFamily, Palette, Radius, Shadow, Spacing } from '@/constants/theme';
+import { SegmentedControl } from '@/components/ui/SegmentedControl';
+import { ThemeToggleButton } from '@/components/ui/ThemeToggleButton';
+import { AppPalette, FontFamily, Palette, Radius, Shadow, Spacing } from '@/constants/theme';
 import { useAuth } from '@/providers/AuthProvider';
 import { useSearch } from '@/providers/SearchProvider';
+import { useTheme } from '@/providers/ThemeProvider';
 import { computeDrivingRoute, RouteResult } from '@/services/location-search';
 import { shouldShowNotification, subscribeToNotifications } from '@/services/notifications';
 import { getActiveRoutesSummary, PopularRouteSummary } from '@/services/rides';
@@ -47,6 +50,8 @@ const MODE_OPTIONS: {
 ];
 
 export default function HomeExploreScreen() {
+  const { colors: Palette } = useTheme();
+  const styles = useMemo(() => makeStyles(Palette), [Palette]);
   const { profile, user } = useAuth();
   const {
     origin,
@@ -178,6 +183,7 @@ export default function HomeExploreScreen() {
             <Text style={styles.heading}>Where to next?</Text>
           </View>
           <View style={styles.headerActions}>
+            <ThemeToggleButton size={40} />
             <Pressable
               onPress={() => router.push('/notifications')}
               accessibilityLabel="Notifications"
@@ -199,28 +205,21 @@ export default function HomeExploreScreen() {
         </View>
 
         {/* Segmented Mode Toggle Pill */}
-        <View style={styles.modeToggle}>
-          {MODE_OPTIONS.map((option) => {
-            const active = vehicleMode === option.id;
-            return (
-              <Pressable
-                key={option.id}
-                onPress={() => setVehicleMode(option.id)}
-                accessibilityRole="tab"
-                accessibilityState={{ selected: active }}
-                style={[styles.modeTab, active && styles.modeTabActive]}>
-                <MaterialIcons
-                  name={option.icon}
-                  size={16}
-                  color={option.activeColor ?? (active ? Palette.onSurface : Palette.onSurfaceVariant)}
-                />
-                <Text style={[styles.modeText, active && styles.modeTextActive]}>
-                  {option.label}
-                </Text>
-              </Pressable>
-            );
-          })}
-        </View>
+        <SegmentedControl<VehicleType | 'all'>
+          value={vehicleMode}
+          onChange={setVehicleMode}
+          options={MODE_OPTIONS.map((opt) => ({
+            id: opt.id,
+            label: opt.label,
+            icon: opt.icon,
+            iconColor:
+              opt.id === 'car'
+                ? Palette.primary
+                : opt.id === 'bike'
+                  ? Palette.amberBike
+                  : undefined,
+          }))}
+        />
 
         {/* Floating Search Card */}
         <View style={[styles.searchCard, Shadow.card]}>
@@ -457,7 +456,7 @@ export default function HomeExploreScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (Palette: AppPalette) => StyleSheet.create({
   safeArea: {
     flex: 1,
     backgroundColor: Palette.surface,

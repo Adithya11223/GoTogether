@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "657345623577",
+    "project_id": "gotogether-pool-2026",
+    "storage_bucket": "gotogether-pool-2026.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:657345623577:android:761496f5824c4d576d5c88",
+        "android_client_info": {
+          "package_name": "com.gotogether.pooling"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBF9LsIN7Oq9zCiaxvOnYasRLOwxTuRNss"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

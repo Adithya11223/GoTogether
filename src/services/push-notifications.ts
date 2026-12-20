@@ -1,0 +1,219 @@
+import Constants, { ExecutionEnvironment } from 'expo-constants';
+import * as Notifications from 'expo-notifications';
+import {
+  AndroidImportance,
+  AndroidNotificationVisibility,
+} from 'expo-notifications';
+import { doc, getDoc, updateDoc } from 'firebase/firestore';
+import { Platform } from 'react-native';
+
+import { auth, db } from '@/config/firebase';
+import type { AppNotification } from '@/types/models';
+
+const SUPABASE_URL = (process.env.EXPO_PUBLIC_SUPABASE_URL?.trim() || '').replace(/\/+$/, '');
+const SUPABASE_PUBLISHABLE_KEY =
+  process.env.EXPO_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim() || '';
+
+let handlerConfigured = false;
+let channelsReady = false;
+
+export const isExpoGoAndroid =
+  Platform.OS === 'android' && Constants.executionEnvironment === ExecutionEnvironment.StoreClient;
+
+export function getChannelForNotification(category: AppNotification['category'], type: string): string {
+  if (type === 'incoming_call') return 'calls';
+  if (category === 'chat') return 'chat';
+  return 'trips';
+}
+
+/**
+ * Configures foreground OS notification banners & Android notification channels.
+ * Safe to call multiple times; no-op on Web.
+ */
+export async function setupPushNotifications(): Promise<void> {
+  if (Platform.OS === 'web') return;
+
+  if (!handlerConfigured) {
+    handlerConfigured = true;
+    Notifications.setNotificationHandler({
+      handleNotification: async () => ({
+        shouldShowBanner: true,
+        shouldShowList: true,
+        shouldPlaySound: true,
+        shouldSetBadge: true,
+      }),
+    });
+  }
+
+  if (Platform.OS === 'android' && !channelsReady) {
+    channelsReady = true;
+    try {
+      await Promise.all([
+        Notifications.setNotificationChannelAsync('trips', {
+          name: 'Trip & Boarding OTP Alerts',
+          importance: AndroidImportance.MAX,
+          vibrationPattern: [0, 220, 120, 220],
+          lightColor: '#006A62',
+          lockscreenVisibility: AndroidNotificationVisibility.PUBLIC,
+          sound: 'default',
+        }),
+        Notifications.setNotificationChannelAsync('chat', {
+          name: 'Pool Chat Messages',
+          importance: AndroidImportance.HIGH,
+          vibrationPattern: [0, 160],
+          lightColor: '#006A62',
+          lockscreenVisibility: AndroidNotificationVisibility.PUBLIC,
+          sound: 'default',
+        }),
+        Notifications.setNotificationChannelAsync('calls', {
+          name: 'Private ID Calls',
+          importance: AndroidImportance.MAX,
+          vibrationPattern: [0, 600, 400, 600],
+          lightColor: '#10B981',
+          lockscreenVisibility: AndroidNotificationVisibility.PUBLIC,
+          sound: 'default',
+        }),
+      ]);
+    } catch {
+      // Ignore channel setup issues on restricted runtimes
+    }
+  }
+}
+
+/**
+ * Requests OS notification permission and, when running inside a dev/preview/production
+ * build (or iOS), registers the Expo Push Token on `users/{uid}` for closed-app delivery.
+ * In Expo Go on Android, skips remote token registration safely (local banners still work!).
+ */
+export async function registerPushTokenForUser(
+  uid: string,
+  options?: { promptIfNeeded?: boolean }
+): Promise<{ granted: boolean; token: string | null }> {
+  if (Platform.OS === 'web' || !uid) {
+    return { granted: false, token: null };
+  }
+
+  await setupPushNotifications();
+
+  try {
+    const existing = await Notifications.getPermissionsAsync();
+    let finalStatus = existing.status;
+
+    if (finalStatus !== 'granted' && options?.promptIfNeeded !== false) {
+      const requested = await Notifications.requestPermissionsAsync();
+      finalStatus = requested.status;
+    }
+
+    if (finalStatus !== 'granted') {
+      return { granted: false, token: null };
+    }
+
+    // Expo SDK 53+ blocks remote push tokens inside Expo Go on Android
+    if (isExpoGoAndroid) {
+      return { granted: true, token: null };
+    }
+
+    const projectId =
+      Constants.expoConfig?.extra?.eas?.projectId ??
+      (Constants as unknown as { easConfig?: { projectId?: string } }).easConfig?.projectId;
+
+    if (!projectId) {
+      return { granted: true, token: null };
+    }
+
+    const tokenRes = await Notifications.getExpoPushTokenAsync({ projectId });
+    const token = tokenRes.data;
+
+    if (token && db) {
+      await updateDoc(doc(db, 'users', uid), {
+        expoPushToken: token,
+        expoPushPlatform: Platform.OS === 'ios' ? 'ios' : 'android',
+        updatedAt: Date.now(),
+      }).catch(() => {});
+    }
+
+    return { granted: true, token };
+  } catch {
+    return { granted: false, token: null };
+  }
+}
+
+/**
+ * Fires an instant real Android/iOS Notification Center & Lock Screen banner
+ * for a GoTogether alert. Works in BOTH Expo Go and installed APKs!
+ */
+export async function showLocalBannerNotification(item: AppNotification): Promise<void> {
+  if (Platform.OS === 'web') return;
+  try {
+    await setupPushNotifications();
+    const perms = await Notifications.getPermissionsAsync();
+    if (perms.status !== 'granted') return;
+
+    const channelId = getChannelForNotification(item.category, item.type);
+    await Notifications.scheduleNotificationAsync({
+      content: {
+        title: item.title,
+        body: item.body,
+        sound: 'default',
+        data: {
+          notificationId: item.id,
+          targetRoute: item.targetRoute ?? '',
+          targetParams: item.targetParams ?? {},
+        },
+        ...(Platform.OS === 'android' ? { channelId } : {}),
+      },
+      trigger: null,
+    });
+  } catch {
+    // Non-fatal
+  }
+}
+
+/**
+ * Best-effort remote push dispatch via Supabase Edge Function `send-push`
+ * so closed/locked phones receive real lock-screen notifications on APK builds.
+ */
+export async function sendRemotePushForNotification(input: {
+  recipientId: string;
+  title: string;
+  body: string;
+  category: AppNotification['category'];
+  type: string;
+  targetRoute?: string;
+  targetParams?: Record<string, string>;
+}): Promise<void> {
+  if (!db || !SUPABASE_URL || !SUPABASE_PUBLISHABLE_KEY || !auth?.currentUser) return;
+  if (input.recipientId === auth.currentUser.uid) return;
+
+  try {
+    const snap = await getDoc(doc(db, 'users', input.recipientId));
+    const token = snap.exists()
+      ? (snap.data() as { expoPushToken?: string }).expoPushToken
+      : undefined;
+    if (!token || !token.startsWith('ExponentPushToken[')) return;
+
+    const firebaseToken = await auth.currentUser.getIdToken();
+    const channelId = getChannelForNotification(input.category, input.type);
+
+    await fetch(`${SUPABASE_URL}/functions/v1/send-push`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${firebaseToken}`,
+        apikey: SUPABASE_PUBLISHABLE_KEY,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        to: token,
+        title: input.title,
+        body: input.body,
+        channelId,
+        data: {
+          targetRoute: input.targetRoute ?? '',
+          targetParams: input.targetParams ?? {},
+        },
+      }),
+    }).catch(() => {});
+  } catch {
+    // Remote push is best-effort — never block booking/chat/call flows
+  }
+}

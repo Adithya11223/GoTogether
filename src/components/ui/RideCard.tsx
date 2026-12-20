@@ -1,10 +1,11 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import { format } from 'date-fns';
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Avatar } from '@/components/ui/Avatar';
-import { FontFamily, Palette, Radius, Shadow, Spacing } from '@/constants/theme';
+import { AppPalette, FontFamily, Radius, Shadow, Spacing } from '@/constants/theme';
+import { useTheme } from '@/providers/ThemeProvider';
 import { Ride } from '@/types/models';
 import type { RideMatchResult } from '@/utils/ride-matching';
 
@@ -38,6 +39,8 @@ export function RideCard({
   onPress,
   onLongPress,
 }: RideCardProps) {
+  const { colors: Palette } = useTheme();
+  const styles = useMemo(() => makeStyles(Palette), [Palette]);
   const [coverFailed, setCoverFailed] = useState(false);
   const isBike = ride.vehicleType === 'bike';
   const isCorridorMatch = Boolean(match && match.matchType !== 'exact');
@@ -210,7 +213,7 @@ export function RideCard({
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (Palette: AppPalette) => StyleSheet.create({
   card: {
     backgroundColor: Palette.surfaceCard,
     borderRadius: Radius.lg,

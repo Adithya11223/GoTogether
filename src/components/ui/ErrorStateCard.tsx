@@ -4,7 +4,8 @@ import { StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-na
 
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { SecondaryButton } from '@/components/ui/SecondaryButton';
-import { FontFamily, Palette, Radius, Shadow, Spacing } from '@/constants/theme';
+import { FontFamily, Radius, Shadow, Spacing } from '@/constants/theme';
+import { useTheme } from '@/providers/ThemeProvider';
 import { getFriendlyErrorMessage, isNetworkError } from '@/utils/errors';
 
 interface ErrorStateCardProps {
@@ -31,27 +32,38 @@ export function ErrorStateCard({
   onSecondaryPress,
   style,
 }: ErrorStateCardProps) {
+  const { colors } = useTheme();
   const offline = error ? isNetworkError(error) : false;
   const resolvedTitle = title ?? (offline ? 'Connection issue' : 'Unable to load right now');
   const resolvedMessage =
     message ?? getFriendlyErrorMessage(error, 'Please check your connection and try again.');
 
   return (
-    <View style={[styles.card, Shadow.card, style]}>
-      <View style={[styles.iconWrap, offline ? styles.offlineBg : styles.errorBg]}>
+    <View
+      style={[
+        styles.card,
+        Shadow.card,
+        { backgroundColor: colors.surfaceCard, borderColor: colors.outlineVariant },
+        style,
+      ]}>
+      <View
+        style={[
+          styles.iconWrap,
+          { backgroundColor: offline ? colors.amberContainer : colors.errorContainer },
+        ]}>
         <MaterialIcons
           name={offline ? 'wifi-off' : 'error-outline'}
           size={26}
-          color={offline ? Palette.onAmberContainer : Palette.error}
+          color={offline ? colors.onAmberContainer : colors.error}
         />
       </View>
-      <Text style={styles.title}>{resolvedTitle}</Text>
-      <Text style={styles.desc}>{resolvedMessage}</Text>
+      <Text style={[styles.title, { color: colors.onSurface }]}>{resolvedTitle}</Text>
+      <Text style={[styles.desc, { color: colors.onSurfaceVariant }]}>{resolvedMessage}</Text>
       {onRetry ? (
         <PrimaryButton
           label={retryLabel}
           onPress={onRetry}
-          leftIcon={<MaterialIcons name="refresh" size={18} color={Palette.onPrimary} />}
+          leftIcon={<MaterialIcons name="refresh" size={18} color={colors.onPrimary} />}
           style={styles.fullWidth}
         />
       ) : null}
@@ -68,10 +80,8 @@ export function ErrorStateCard({
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: Palette.surfaceCard,
     borderRadius: Radius.xl,
     borderWidth: 1,
-    borderColor: Palette.outlineVariant,
     padding: Spacing.xl,
     alignItems: 'center',
     gap: Spacing.md,
@@ -83,23 +93,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  errorBg: {
-    backgroundColor: Palette.errorContainer,
-  },
-  offlineBg: {
-    backgroundColor: Palette.amberContainer,
-  },
   title: {
     fontFamily: FontFamily.bold,
     fontSize: 18,
-    color: Palette.onSurface,
     textAlign: 'center',
   },
   desc: {
     fontFamily: FontFamily.regular,
     fontSize: 13,
     lineHeight: 19,
-    color: Palette.onSurfaceVariant,
     textAlign: 'center',
   },
   fullWidth: {

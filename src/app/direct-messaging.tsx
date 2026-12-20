@@ -1,7 +1,7 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import { format } from 'date-fns';
 import { router, useLocalSearchParams } from 'expo-router';
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   Image,
@@ -21,8 +21,9 @@ import { Avatar } from '@/components/ui/Avatar';
 import { ErrorStateCard } from '@/components/ui/ErrorStateCard';
 import { GoTogetherLoader } from '@/components/ui/GoTogetherLoader';
 import { SeatPositionBadge } from '@/components/ui/SeatPositionBadge';
-import { FontFamily, Palette, Radius, Shadow, Spacing } from '@/constants/theme';
+import { AppPalette, FontFamily, Radius, Shadow, Spacing } from '@/constants/theme';
 import { useAuth } from '@/providers/AuthProvider';
+import { useTheme } from '@/providers/ThemeProvider';
 import {
   getConversationById,
   markConversationRead,
@@ -35,6 +36,8 @@ import { getFriendlyErrorMessage, logError } from '@/utils/errors';
 import { safeBack } from '@/utils/navigation';
 
 export default function DirectMessagingScreen() {
+  const { colors: Palette } = useTheme();
+  const styles = useMemo(() => makeStyles(Palette), [Palette]);
   const { conversationId } = useLocalSearchParams<{ conversationId?: string }>();
   const { user } = useAuth();
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView> | null>(null);
@@ -391,7 +394,7 @@ export default function DirectMessagingScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (Palette: AppPalette) => StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: Palette.surface },
   flex: { flex: 1 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },

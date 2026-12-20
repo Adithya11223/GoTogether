@@ -15,6 +15,7 @@
     },
     "android": {
       "package": "com.gotogether.pooling",
+      "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "backgroundColor": "#FFFFFF",
         "foregroundImage": "./assets/images/gotogether-icon.png"
@@ -74,7 +75,16 @@
           }
         }
       ],
-      "@config-plugins/react-native-webrtc"
+      "@config-plugins/react-native-webrtc",
+      "expo-audio",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/images/gotogether-icon.png",
+          "color": "#006A62"
+        }
+      ],
+      "expo-asset"
     ],
     "experiments": {
       "typedRoutes": true,

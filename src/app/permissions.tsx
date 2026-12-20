@@ -1,5 +1,5 @@
 import { MaterialIcons } from '@expo/vector-icons';
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ActivityIndicator,
   AppState,
@@ -15,7 +15,8 @@ import { PermissionRationaleModal } from '@/components/ui/PermissionModal';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { SecondaryButton } from '@/components/ui/SecondaryButton';
-import { FontFamily, Palette, Radius, Shadow, Spacing } from '@/constants/theme';
+import { AppPalette, FontFamily, Radius, Shadow, Spacing } from '@/constants/theme';
+import { useTheme } from '@/providers/ThemeProvider';
 import {
   APP_PERMISSION_ITEMS,
   checkAllPermissions,
@@ -25,7 +26,7 @@ import {
   type PermissionKey,
 } from '@/services/permissions';
 
-function getBadgeStyle(info?: PermissionInfo) {
+function getBadgeStyle(info: PermissionInfo | undefined, Palette: AppPalette) {
   if (!info) return { label: 'Checking', bg: Palette.surfaceMuted, color: Palette.onSurfaceVariant };
   if (info.status === 'granted') {
     return { label: 'Allowed', bg: Palette.successContainer, color: Palette.onSuccessContainer };
@@ -40,6 +41,8 @@ function getBadgeStyle(info?: PermissionInfo) {
 }
 
 export default function PermissionsScreen() {
+  const { colors: Palette } = useTheme();
+  const styles = useMemo(() => makeStyles(Palette), [Palette]);
   const [statuses, setStatuses] = useState<Partial<Record<PermissionKey, PermissionInfo>>>({});
   const [isLoading, setIsLoading] = useState(true);
   const [pendingKey, setPendingKey] = useState<PermissionKey | null>(null);
@@ -146,7 +149,7 @@ export default function PermissionsScreen() {
           <View style={[styles.listCard, Shadow.card]}>
             {APP_PERMISSION_ITEMS.map((item, idx) => {
               const info = statuses[item.key];
-              const badge = getBadgeStyle(info);
+              const badge = getBadgeStyle(info, Palette);
               const isGranted = info?.status === 'granted';
               const isBlocked = info?.status === 'denied' && !info.canAskAgain;
               const isBusy = busyKey === item.key;
@@ -233,7 +236,7 @@ export default function PermissionsScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (Palette: AppPalette) => StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: Palette.surface },
   flex: { flex: 1, minWidth: 0 },
   center: { paddingVertical: Spacing.xl, alignItems: 'center' },

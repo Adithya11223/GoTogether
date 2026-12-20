@@ -1,19 +1,33 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import { router, useLocalSearchParams } from 'expo-router';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState, useMemo } from 'react';
 import { ActivityIndicator, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
-import { FontFamily, Palette, Radius, Shadow, Spacing } from '@/constants/theme';
+import { FontFamily, AppPalette, Radius, Shadow, Spacing } from '@/constants/theme';
+import { useTheme } from '@/providers/ThemeProvider';
 import { getBookingById } from '@/services/rides';
 import { Booking } from '@/types/models';
+import { hapticSuccess } from '@/utils/haptics';
+import { useAppSound } from '@/utils/sounds';
 
 export default function BoardingVerifiedScreen() {
+  const { colors: Palette } = useTheme();
+  const styles = useMemo(() => makeStyles(Palette), [Palette]);
   const { bookingId } = useLocalSearchParams<{ bookingId?: string }>();
   const [booking, setBooking] = useState<Booking | null>(null);
   const [isLoading, setIsLoading] = useState(Boolean(bookingId));
+  const playPublished = useAppSound('poolPublished');
+  const playedRef = useRef(false);
+
+  useEffect(() => {
+    if (isLoading || !booking || playedRef.current) return;
+    playedRef.current = true;
+    hapticSuccess();
+    playPublished();
+  }, [isLoading, booking, playPublished]);
 
   useEffect(() => {
     if (!bookingId) return;
@@ -96,7 +110,7 @@ export default function BoardingVerifiedScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (Palette: AppPalette) => StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: Palette.surface },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center' },
   activeBadge: {

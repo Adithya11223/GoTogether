@@ -17,12 +17,14 @@ import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
 import { IncomingCallBanner } from '@/components/ui/IncomingCallBanner';
+import { NotificationBridge } from '@/components/ui/NotificationBridge';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { SecondaryButton } from '@/components/ui/SecondaryButton';
 import { FontFamily, Palette, Radius, Spacing } from '@/constants/theme';
 import { AuthProvider } from '@/providers/AuthProvider';
 import { PublishProvider } from '@/providers/PublishProvider';
 import { SearchProvider } from '@/providers/SearchProvider';
+import { ThemeProvider, useTheme } from '@/providers/ThemeProvider';
 import { ensureVoiceGlobals } from '@/services/voice-bootstrap';
 import { getFriendlyErrorMessage } from '@/utils/errors';
 
@@ -123,56 +125,68 @@ export default function RootLayout() {
   return (
     <GestureHandlerRootView style={{ flex: 1 }}>
       <SafeAreaProvider>
-      <AuthProvider>
-        <SearchProvider>
-          <PublishProvider>
-            <StatusBar style="dark" />
-            <Stack
-              screenOptions={{
-                headerShown: false,
-                contentStyle: { backgroundColor: Palette.surface },
-              }}>
-              <Stack.Screen name="index" />
-              <Stack.Screen name="landing" />
-              <Stack.Screen name="login" />
-              <Stack.Screen name="register" />
-              <Stack.Screen name="otp-verification" />
-              <Stack.Screen name="(tabs)" />
-              <Stack.Screen name="select-origin" options={{ presentation: 'modal' }} />
-              <Stack.Screen name="select-date" options={{ presentation: 'modal' }} />
-              <Stack.Screen name="select-passengers" options={{ presentation: 'modal' }} />
-              <Stack.Screen name="search-results" />
-              <Stack.Screen name="ride-details" />
-              <Stack.Screen name="seat-selection" />
-              <Stack.Screen name="booking-checkout" />
-              <Stack.Screen name="booking-confirmed" />
-              <Stack.Screen name="add-vehicle" />
-              <Stack.Screen name="publish-select-vehicle" />
-              <Stack.Screen name="publish-step-1" />
-              <Stack.Screen name="publish-route-map" />
-              <Stack.Screen name="publish-step-2" />
-              <Stack.Screen name="booked-ride-details" />
-              <Stack.Screen name="manage-published-ride" />
-              <Stack.Screen name="verify-boarding-otp" />
-              <Stack.Screen name="boarding-verified" />
-              <Stack.Screen name="direct-messaging" />
-              <Stack.Screen name="chat-share-location" />
-              <Stack.Screen name="voice-call" />
-              <Stack.Screen name="profile-vehicles" />
-              <Stack.Screen name="verification-status" />
-              <Stack.Screen name="safety-sos" />
-              <Stack.Screen name="settings" />
-              <Stack.Screen name="permissions" />
-              <Stack.Screen name="notifications" />
-              <Stack.Screen name="pooler-profile" />
-              <Stack.Screen name="ride-cancellation" />
-              <Stack.Screen name="track/[token]" />
-            </Stack>
-            <IncomingCallBanner />
-          </PublishProvider>
-        </SearchProvider>
-      </AuthProvider>
-    </SafeAreaProvider>
+        <ThemeProvider>
+          <AuthProvider>
+            <SearchProvider>
+              <PublishProvider>
+                <ThemedNavigationRoot />
+              </PublishProvider>
+            </SearchProvider>
+          </AuthProvider>
+        </ThemeProvider>
+      </SafeAreaProvider>
     </GestureHandlerRootView>
+  );
+}
+
+function ThemedNavigationRoot() {
+  const { isDark, colors } = useTheme();
+  return (
+    <>
+      <StatusBar style={isDark ? 'light' : 'dark'} />
+      <Stack
+        screenOptions={{
+          headerShown: false,
+          contentStyle: { backgroundColor: colors.surface },
+        }}>
+        <Stack.Screen name="index" />
+        <Stack.Screen name="landing" />
+        <Stack.Screen name="login" />
+        <Stack.Screen name="register" />
+        <Stack.Screen name="otp-verification" />
+        <Stack.Screen name="(tabs)" />
+        <Stack.Screen name="select-origin" options={{ presentation: 'modal' }} />
+        <Stack.Screen name="select-date" options={{ presentation: 'modal' }} />
+        <Stack.Screen name="select-passengers" options={{ presentation: 'modal' }} />
+        <Stack.Screen name="search-results" />
+        <Stack.Screen name="ride-details" />
+        <Stack.Screen name="seat-selection" />
+        <Stack.Screen name="booking-checkout" />
+        <Stack.Screen name="booking-confirmed" />
+        <Stack.Screen name="add-vehicle" />
+        <Stack.Screen name="publish-select-vehicle" />
+        <Stack.Screen name="publish-step-1" />
+        <Stack.Screen name="publish-route-map" />
+        <Stack.Screen name="publish-step-2" />
+        <Stack.Screen name="booked-ride-details" />
+        <Stack.Screen name="manage-published-ride" />
+        <Stack.Screen name="verify-boarding-otp" />
+        <Stack.Screen name="boarding-verified" />
+        <Stack.Screen name="direct-messaging" />
+        <Stack.Screen name="chat-share-location" />
+        <Stack.Screen name="voice-call" />
+        <Stack.Screen name="profile-vehicles" />
+        <Stack.Screen name="verification-status" />
+        <Stack.Screen name="safety-sos" />
+        <Stack.Screen name="settings" />
+        <Stack.Screen name="permissions" />
+        <Stack.Screen name="notifications" />
+        <Stack.Screen name="pooler-profile" />
+        <Stack.Screen name="ride-cancellation" />
+        <Stack.Screen name="track/[token]" />
+      </Stack>
+      <NotificationBridge />
+      <IncomingCallBanner />
+    </>
   );
 }

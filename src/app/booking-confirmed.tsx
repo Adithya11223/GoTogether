@@ -1,7 +1,7 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import { format } from 'date-fns';
 import { router, useLocalSearchParams } from 'expo-router';
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   Pressable,
@@ -25,21 +25,27 @@ import { Avatar } from '@/components/ui/Avatar';
 import { GoTogetherLoader } from '@/components/ui/GoTogetherLoader';
 import { IosScrollView } from '@/components/ui/IosScrollView';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
-import { FontFamily, Palette, Radius, Shadow, Spacing } from '@/constants/theme';
+import { FontFamily, AppPalette, Radius, Shadow, Spacing } from '@/constants/theme';
+import { useTheme } from '@/providers/ThemeProvider';
 import { useAuth } from '@/providers/AuthProvider';
 import { getOrCreateConversation } from '@/services/chat';
 import { getBookingById, getRideById } from '@/services/rides';
 import { Booking, Ride } from '@/types/models';
 import { hapticSuccess } from '@/utils/haptics';
+import { useBookingSuccessSound } from '@/utils/sounds';
 
 const EASE_OUT = Easing.bezier(0.23, 1, 0.32, 1);
 
 export default function BookingConfirmedScreen() {
+  const { colors: Palette } = useTheme();
+  const styles = useMemo(() => makeStyles(Palette), [Palette]);
   const { bookingId } = useLocalSearchParams<{ bookingId?: string }>();
   const { user, profile } = useAuth();
   const [booking, setBooking] = useState<Booking | null>(null);
   const [ride, setRide] = useState<Ride | null>(null);
   const [isLoading, setIsLoading] = useState(Boolean(bookingId));
+  const playSuccessSound = useBookingSuccessSound();
+  const playedSoundRef = useRef(false);
 
   // Celebratory spring pop + expanding mint halo + staggered OTP card entrance
   const checkScale = useSharedValue(0.86);
@@ -52,11 +58,20 @@ export default function BookingConfirmedScreen() {
   useEffect(() => {
     if (isLoading || !booking || !ride) return;
     hapticSuccess();
+    if (!playedSoundRef.current) {
+      playedSoundRef.current = true;
+      playSuccessSound();
+    }
     checkOpacity.set(
       withTiming(1, { duration: 180, easing: EASE_OUT, reduceMotion: ReduceMotion.System })
     );
     checkScale.set(
-      withSpring(1, { duration: 420, dampingRatio: 0.62, reduceMotion: ReduceMotion.System })
+      withSpring(1, {
+        duration: 320,
+        dampingRatio: 0.82,
+        overshootClamping: true,
+        reduceMotion: ReduceMotion.System,
+      })
     );
     haloOpacity.set(
       withSequence(
@@ -79,7 +94,7 @@ export default function BookingConfirmedScreen() {
         withSpring(0, { duration: 360, dampingRatio: 0.85, reduceMotion: ReduceMotion.System })
       )
     );
-  }, [isLoading, booking, ride, checkScale, checkOpacity, haloScale, haloOpacity, otpTranslateY, otpOpacity]);
+  }, [isLoading, booking, ride, playSuccessSound, checkScale, checkOpacity, haloScale, haloOpacity, otpTranslateY, otpOpacity]);
 
   const checkAnimStyle = useAnimatedStyle(() => ({
     opacity: checkOpacity.get(),
@@ -157,7 +172,7 @@ export default function BookingConfirmedScreen() {
         <View style={styles.hero}>
           <View style={styles.checkWrap}>
             <Animated.View style={[styles.checkHalo, haloAnimStyle]} />
-            <Animated.View style={[styles.checkCircle, Shadow.card, checkAnimStyle]}>
+            <Animated.View style={[styles.checkCircle, checkAnimStyle]}>
               <MaterialIcons name="check-circle" size={34} color={Palette.onSuccessContainer} />
             </Animated.View>
           </View>
@@ -331,7 +346,7 @@ export default function BookingConfirmedScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (Palette: AppPalette) => StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: Palette.surface },
   flex: { flex: 1 },
   center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: Spacing.xl, gap: Spacing.md },

@@ -1,43 +1,49 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import { LinearGradient } from 'expo-linear-gradient';
 import { router } from 'expo-router';
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { SecondaryButton } from '@/components/ui/SecondaryButton';
-import { FontFamily, Palette, Radius, Shadow, Spacing } from '@/constants/theme';
+import { AppPalette, FontFamily, Radius, Shadow, Spacing } from '@/constants/theme';
 import { useAuth } from '@/providers/AuthProvider';
+import { useTheme } from '@/providers/ThemeProvider';
 
-const PILLARS = [
-  {
-    title: 'Cars, SUVs & Bikes (2 km+)',
-    description:
-      'Pick 5 to 8-seater cars, captain seats, or quick bike rides for daily commutes and highway trips.',
-    icon: 'directions-car' as const,
-    bg: Palette.primaryContainer,
-    color: Palette.primary,
-  },
-  {
-    title: 'Aadhaar & DL Verified',
-    description:
-      'Every pooler and vehicle is verified. Confirmed riders connect via private GoTogether ID calls.',
-    icon: 'verified-user' as const,
-    bg: Palette.successContainer,
-    color: Palette.onSuccessContainer,
-  },
-  {
-    title: 'Direct Cash Settlement',
-    description:
-      'Settle your fare directly with the pooler in cash—no online checkout or cancellation loss.',
-    icon: 'payments' as const,
-    bg: Palette.amberContainer,
-    color: Palette.onAmberContainer,
-  },
-];
+function buildPillars(Palette: AppPalette) {
+  return [
+    {
+      title: 'Cars, SUVs & Bikes (2 km+)',
+      description:
+        'Pick 5 to 8-seater cars, captain seats, or quick bike rides for daily commutes and highway trips.',
+      icon: 'directions-car' as const,
+      bg: Palette.primaryContainer,
+      color: Palette.primary,
+    },
+    {
+      title: 'Aadhaar & DL Verified',
+      description:
+        'Every pooler and vehicle is verified. Confirmed riders connect via private GoTogether ID calls.',
+      icon: 'verified-user' as const,
+      bg: Palette.successContainer,
+      color: Palette.onSuccessContainer,
+    },
+    {
+      title: 'Direct Cash Settlement',
+      description:
+        'Settle your fare directly with the pooler in cash—no online checkout or cancellation loss.',
+      icon: 'payments' as const,
+      bg: Palette.amberContainer,
+      color: Palette.onAmberContainer,
+    },
+  ];
+}
 
 export default function LandingScreen() {
+  const { colors: Palette } = useTheme();
+  const styles = useMemo(() => makeStyles(Palette), [Palette]);
+  const PILLARS = useMemo(() => buildPillars(Palette), [Palette]);
   const { enterGuestMode } = useAuth();
 
   const handleBrowseAsGuest = () => {
@@ -114,7 +120,7 @@ export default function LandingScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (Palette: AppPalette) => StyleSheet.create({
   root: {
     flex: 1,
     backgroundColor: Palette.surface,

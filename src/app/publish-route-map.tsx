@@ -1,11 +1,12 @@
 import { MaterialIcons } from '@expo/vector-icons';
-import React from 'react';
+import React, { useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { RouteMapView } from '@/components/ui/RouteMapView';
-import { FontFamily, Palette, Radius, Shadow, Spacing } from '@/constants/theme';
+import { FontFamily, AppPalette, Radius, Shadow, Spacing } from '@/constants/theme';
+import { useTheme } from '@/providers/ThemeProvider';
 import { usePublish } from '@/providers/PublishProvider';
 import { safeBack } from '@/utils/navigation';
 
@@ -18,6 +19,8 @@ function formatDuration(minutes: number): string {
 }
 
 export default function PublishRouteMapScreen() {
+  const { colors: Palette } = useTheme();
+  const styles = useMemo(() => makeStyles(Palette), [Palette]);
   const {
     selectedVehicle,
     originPoint,
@@ -93,7 +96,7 @@ export default function PublishRouteMapScreen() {
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (Palette: AppPalette) => StyleSheet.create({
   root: { flex: 1, backgroundColor: Palette.surfaceMuted },
   topOverlay: { position: 'absolute', top: 0, left: 0, right: 0 },
   topBar: {

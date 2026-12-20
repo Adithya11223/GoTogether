@@ -1,0 +1,96 @@
+import * as Notifications from 'expo-notifications';
+import { Href, router } from 'expo-router';
+import { useEffect, useRef } from 'react';
+import { Platform } from 'react-native';
+
+import { useAuth } from '@/providers/AuthProvider';
+import { shouldShowNotification, subscribeToNotifications } from '@/services/notifications';
+import {
+  registerPushTokenForUser,
+  setupPushNotifications,
+  showLocalBannerNotification,
+} from '@/services/push-notifications';
+
+/**
+ * Global bridge that connects GoTogether's live Firestore alerts to the
+ * mobile OS Notification Center & Lock Screen:
+ * - Requests permission & registers Expo Push Token (on APK/dev builds & iOS).
+ * - Pops real local banners immediately when brand-new alerts arrive (works in Expo Go too!).
+ * - Deep-links directly to the right Chat / Ride / Trip / Call when tapped.
+ */
+export function NotificationBridge() {
+  const { user, profile } = useAuth();
+  const uid = user?.uid ?? null;
+  const appSettingsRef = useRef(profile?.appSettings);
+  const seenIdsRef = useRef<Set<string>>(new Set());
+  const initializedRef = useRef(false);
+
+  useEffect(() => {
+    appSettingsRef.current = profile?.appSettings;
+  }, [profile?.appSettings]);
+
+  // Configure channels & tap deep-linking once
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    setupPushNotifications().catch(() => {});
+
+    const sub = Notifications.addNotificationResponseReceivedListener((response) => {
+      const data = response.notification.request.content.data as {
+        targetRoute?: string;
+        targetParams?: Record<string, string>;
+      };
+      if (data?.targetRoute) {
+        router.push({
+          pathname: data.targetRoute as Href['toString'] extends never ? never : string,
+          params: data.targetParams ?? {},
+        } as Href);
+      } else {
+        router.push('/notifications');
+      }
+    });
+
+    return () => sub.remove();
+  }, []);
+
+  // Register permission + push token when user signs in
+  useEffect(() => {
+    if (!uid) {
+      seenIdsRef.current.clear();
+      initializedRef.current = false;
+      return;
+    }
+
+    registerPushTokenForUser(uid, { promptIfNeeded: true }).catch(() => {});
+
+    const unsub = subscribeToNotifications(
+      uid,
+      (items) => {
+        if (!initializedRef.current) {
+          // Record existing historical alerts so we never spam banners on app open
+          for (const item of items) {
+            seenIdsRef.current.add(item.id);
+          }
+          initializedRef.current = true;
+          return;
+        }
+
+        const now = Date.now();
+        for (const item of items) {
+          if (seenIdsRef.current.has(item.id)) continue;
+          seenIdsRef.current.add(item.id);
+
+          // Only pop real OS banners for fresh unread notifications allowed by Settings
+          const isRecent = now - item.createdAt < 120_000;
+          if (!item.isRead && isRecent && shouldShowNotification(item, appSettingsRef.current)) {
+            showLocalBannerNotification(item).catch(() => {});
+          }
+        }
+      },
+      () => {}
+    );
+
+    return unsub;
+  }, [uid]);
+
+  return null;
+}

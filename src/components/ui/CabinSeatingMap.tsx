@@ -3,7 +3,8 @@ import React, { useMemo } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 
 import { Avatar } from '@/components/ui/Avatar';
-import { FontFamily, Palette, Radius, Shadow, Spacing } from '@/constants/theme';
+import { AppPalette, FontFamily, Radius, Shadow, Spacing } from '@/constants/theme';
+import { useTheme } from '@/providers/ThemeProvider';
 import type { Booking, Ride } from '@/types/models';
 
 interface SeatDef {
@@ -93,6 +94,8 @@ export function CabinSeatingMap({
   hostPhotoURL,
   onSelectPassenger,
 }: CabinSeatingMapProps) {
+  const { colors: Palette } = useTheme();
+  const styles = useMemo(() => makeStyles(Palette), [Palette]);
   const isBike = ride.vehicleType === 'bike';
 
   const activeBookings = useMemo(
@@ -255,7 +258,7 @@ export function CabinSeatingMap({
   );
 }
 
-const styles = StyleSheet.create({
+const makeStyles = (Palette: AppPalette) => StyleSheet.create({
   card: {
     backgroundColor: Palette.surfaceCard,
     borderRadius: Radius.lg,

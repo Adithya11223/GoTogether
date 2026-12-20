@@ -16,7 +16,8 @@ import Animated, {
   withTiming,
 } from 'react-native-reanimated';
 
-import { FontFamily, Palette, Radius, Shadow } from '@/constants/theme';
+import { FontFamily, Radius, Shadow } from '@/constants/theme';
+import { useTheme } from '@/providers/ThemeProvider';
 import { hapticLight } from '@/utils/haptics';
 
 interface PrimaryButtonProps {
@@ -42,6 +43,7 @@ export function PrimaryButton({
   style,
   accessibilityLabel,
 }: PrimaryButtonProps) {
+  const { colors } = useTheme();
   const isDisabled = disabled || loading;
   const scale = useSharedValue(1);
   const opacity = useSharedValue(1);
@@ -83,14 +85,15 @@ export function PrimaryButton({
         style={[
           styles.button,
           Shadow.cta,
+          { backgroundColor: colors.primary },
           isDisabled && styles.disabled,
         ]}>
         {loading ? (
-          <ActivityIndicator color={Palette.onPrimary} size="small" />
+          <ActivityIndicator color={colors.onPrimary} size="small" />
         ) : (
           <>
             {leftIcon}
-            <Text style={styles.label}>{label}</Text>
+            <Text style={[styles.label, { color: colors.onPrimary }]}>{label}</Text>
             {rightIcon}
           </>
         )}
@@ -109,13 +112,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 24,
     paddingVertical: 14,
     borderRadius: Radius.full,
-    backgroundColor: Palette.primary,
   },
   label: {
     fontFamily: FontFamily.semiBold,
     fontSize: 15,
     lineHeight: 20,
-    color: Palette.onPrimary,
   },
   disabled: {
     opacity: 0.55,
