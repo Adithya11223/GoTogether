@@ -15,20 +15,19 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { BrandText } from '@/components/ui/BrandWordmark';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { SecondaryButton } from '@/components/ui/SecondaryButton';
 import { FontFamily, AppPalette, Radius, Shadow, Spacing } from '@/constants/theme';
 import { useTheme } from '@/providers/ThemeProvider';
 import { useAuth } from '@/providers/AuthProvider';
-import { requestPasswordReset, signInWithEmail } from '@/services/auth';
+import { requestPasswordReset, sendVerificationEmail, signInWithEmail } from '@/services/auth';
 import { getFriendlyFirebaseError } from '@/utils/error-messages';
 
 export default function LoginScreen() {
   const { colors: Palette } = useTheme();
   const styles = useMemo(() => makeStyles(Palette), [Palette]);
   const { enterGuestMode } = useAuth();
-  const [mode, setMode] = useState<'otp' | 'password'>('password');
-  const [phone, setPhone] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -38,19 +37,6 @@ export default function LoginScreen() {
   const handleSubmit = async () => {
     setErrorMsg(null);
 
-    if (mode === 'otp') {
-      const digits = phone.replace(/\D/g, '');
-      if (digits.length !== 10) {
-        setErrorMsg('Enter a valid 10-digit mobile number.');
-        return;
-      }
-      router.push({
-        pathname: '/otp-verification',
-        params: { phone: `+91 ${digits}` },
-      });
-      return;
-    }
-
     if (!email.trim() || !password) {
       setErrorMsg('Enter your email address and password.');
       return;
@@ -58,7 +44,15 @@ export default function LoginScreen() {
 
     setIsSubmitting(true);
     try {
-      await signInWithEmail(email, password);
+      const signedInUser = await signInWithEmail(email, password);
+      if (!signedInUser.emailVerified) {
+        sendVerificationEmail(signedInUser).catch(() => {});
+        router.replace({
+          pathname: '/otp-verification',
+          params: { email: signedInUser.email || email.trim(), sent: '1', source: 'login' },
+        });
+        return;
+      }
       router.replace('/(tabs)');
     } catch (error) {
       setErrorMsg(getFriendlyFirebaseError(error, 'Unable to sign in right now.'));
@@ -90,9 +84,9 @@ export default function LoginScreen() {
           <View style={styles.heroSection}>
             <View style={[styles.logoCard, Shadow.card]}>
               <Image
-                source={require('@/assets/images/gotogether-logo.jpg')}
+                source={require('@/assets/images/gotogether-icon.png')}
                 style={styles.logo}
-                resizeMode="contain"
+                resizeMode="cover"
               />
             </View>
             <View style={styles.heroText}>
@@ -104,110 +98,69 @@ export default function LoginScreen() {
           </View>
 
           <View style={[styles.card, Shadow.card]}>
-            {/* Auth Mode Toggle */}
-            <View style={styles.toggleRow}>
-              <Pressable
-                onPress={() => {
-                  setMode('otp');
-                  setErrorMsg(null);
-                }}
-                style={[styles.toggleItem, mode === 'otp' && styles.toggleItemActive]}>
-                <Text style={[styles.toggleText, mode === 'otp' && styles.toggleTextActive]}>
-                  Mobile OTP
-                </Text>
-              </Pressable>
-              <Pressable
-                onPress={() => {
-                  setMode('password');
-                  setErrorMsg(null);
-                }}
-                style={[styles.toggleItem, mode === 'password' && styles.toggleItemActive]}>
-                <Text style={[styles.toggleText, mode === 'password' && styles.toggleTextActive]}>
-                  Email &amp; Password
-                </Text>
-              </Pressable>
-            </View>
-
-            {mode === 'otp' ? (
+            <View style={styles.passwordGroup}>
               <View style={styles.fieldGroup}>
-                <Text style={styles.label}>Mobile Number</Text>
-                <View style={styles.phoneInputWrap}>
-                  <Text style={styles.countryCode}>+91</Text>
-                  <View style={styles.dividerV} />
-                  <TextInput
-                    value={phone}
-                    onChangeText={(text) => setPhone(text.replace(/[^0-9\s]/g, '').slice(0, 12))}
-                    placeholder="Enter 10-digit mobile"
-                    placeholderTextColor={Palette.onSurfaceVariant}
-                    keyboardType="phone-pad"
-                    style={styles.phoneInput}
-                  />
-                </View>
-                <Text style={styles.helperText}>
-                  We will send a 6-digit one-time verification code via SMS.
-                </Text>
+                <Text style={styles.label}>Email Address</Text>
+                <TextInput
+                  value={email}
+                  onChangeText={setEmail}
+                  placeholder="you@example.com"
+                  placeholderTextColor={Palette.onSurfaceVariant}
+                  autoCapitalize="none"
+                  keyboardType="email-address"
+                  style={styles.input}
+                />
               </View>
-            ) : (
-              <View style={styles.passwordGroup}>
-                <View style={styles.fieldGroup}>
-                  <Text style={styles.label}>Email Address</Text>
-                  <TextInput
-                    value={email}
-                    onChangeText={setEmail}
-                    placeholder="you@example.com"
-                    placeholderTextColor={Palette.onSurfaceVariant}
-                    autoCapitalize="none"
-                    keyboardType="email-address"
-                    style={styles.input}
-                  />
-                </View>
 
-                <View style={styles.fieldGroup}>
-                  <View style={styles.labelRow}>
-                    <Text style={styles.label}>Password</Text>
-                    <Pressable
-                      onPress={async () => {
-                        if (!email.trim()) {
-                          setErrorMsg('Enter your email address first to reset your password.');
-                          return;
-                        }
-                        try {
-                          await requestPasswordReset(email);
-                          Alert.alert(
-                            'Reset Email Sent',
-                            `Check ${email.trim()} for a password reset link.`
-                          );
-                        } catch (err) {
-                          setErrorMsg(
-                            getFriendlyFirebaseError(err, 'Unable to send reset email.')
-                          );
-                        }
-                      }}>
-                      <Text style={styles.forgotLink}>Forgot password?</Text>
-                    </Pressable>
-                  </View>
-                  <View style={styles.phoneInputWrap}>
-                    <TextInput
-                      value={password}
-                      onChangeText={setPassword}
-                      placeholder="Enter password"
-                      placeholderTextColor={Palette.onSurfaceVariant}
-                      secureTextEntry={!showPassword}
-                      style={[styles.inputInner, styles.flex]}
+              <View style={styles.fieldGroup}>
+                <View style={styles.labelRow}>
+                  <Text style={styles.label}>Password</Text>
+                  <Pressable
+                    onPress={async () => {
+                      if (!email.trim()) {
+                        setErrorMsg('Enter your email address first to reset your password.');
+                        return;
+                      }
+                      try {
+                        await requestPasswordReset(email);
+                        Alert.alert(
+                          'Reset Email Sent',
+                          `Check ${email.trim()} for a password reset link.`
+                        );
+                      } catch (err) {
+                        setErrorMsg(
+                          getFriendlyFirebaseError(err, 'Unable to send reset email.')
+                        );
+                      }
+                    }}>
+                    <Text style={styles.forgotLink}>Forgot password?</Text>
+                  </Pressable>
+                </View>
+                <View style={styles.phoneInputWrap}>
+                  <TextInput
+                    value={password}
+                    onChangeText={setPassword}
+                    placeholder="Enter password"
+                    placeholderTextColor={Palette.onSurfaceVariant}
+                    secureTextEntry={!showPassword}
+                    style={[styles.inputInner, styles.flex]}
+                  />
+                  <Pressable
+                    onPress={() => setShowPassword((prev) => !prev)}
+                    accessibilityLabel="Toggle password visibility">
+                    <MaterialIcons
+                      name={showPassword ? 'visibility-off' : 'visibility'}
+                      size={20}
+                      color={Palette.onSurfaceVariant}
                     />
-                    <Pressable
-                      onPress={() => setShowPassword((prev) => !prev)}
-                      accessibilityLabel="Toggle password visibility">
-                      <MaterialIcons
-                        name={showPassword ? 'visibility-off' : 'visibility'}
-                        size={20}
-                        color={Palette.onSurfaceVariant}
-                      />
-                    </Pressable>
-                  </View>
+                  </Pressable>
                 </View>
               </View>
-            )}
+
+              <Text style={styles.helperText}>
+                Email verification keeps every account real and protects your rides.
+              </Text>
+            </View>
 
             {errorMsg ? (
               <View style={styles.errorBox}>
@@ -217,7 +170,7 @@ export default function LoginScreen() {
             ) : null}
 
             <PrimaryButton
-              label={mode === 'otp' ? 'Send OTP' : 'Sign In'}
+              label="Sign In"
               onPress={handleSubmit}
               loading={isSubmitting}
               rightIcon={<MaterialIcons name="arrow-forward" size={18} color={Palette.onPrimary} />}
@@ -239,7 +192,7 @@ export default function LoginScreen() {
 
           <View style={styles.footer}>
             <View style={styles.registerPrompt}>
-              <Text style={styles.footerText}>New to GoTogether?</Text>
+              <BrandText style={styles.footerText}>New to GoTogether?</BrandText>
               <Pressable onPress={() => router.push('/register')}>
                 <Text style={styles.registerLink}>Create account</Text>
               </Pressable>
@@ -280,10 +233,10 @@ const makeStyles = (Palette: AppPalette) => StyleSheet.create({
     width: 108,
     height: 108,
     borderRadius: Radius.xl,
-    backgroundColor: Palette.surfaceCard,
+    backgroundColor: '#000000',
     borderWidth: 1,
-    borderColor: Palette.outlineVariant,
-    padding: Spacing.xs,
+    borderColor: 'rgba(255, 255, 255, 0.14)',
+    padding: 0,
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',

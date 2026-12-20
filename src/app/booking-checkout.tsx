@@ -15,6 +15,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { BrandText } from '@/components/ui/BrandWordmark';
 import { GoTogetherLoader } from '@/components/ui/GoTogetherLoader';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
@@ -216,7 +217,7 @@ export default function BookingCheckoutScreen() {
                 <MaterialIcons name="check" size={14} color={Palette.onPrimary} />
               ) : null}
             </View>
-            <Text
+            <BrandText
               style={[
                 styles.safetyText,
                 { color: isBike ? Palette.onAmberContainer : Palette.onPrimaryContainer },
@@ -224,7 +225,7 @@ export default function BookingCheckoutScreen() {
               {isBike
                 ? 'I acknowledge Bike Pool safety rules: certified helmet must be worn for the entire ride, and luggage is limited to one backpack.'
                 : 'I agree to GoTogether safety rules: share my boarding OTP only when entering the vehicle and settle cash directly upon completion.'}
-            </Text>
+            </BrandText>
           </Pressable>
 
           {/* Direct Cash Settlement */}

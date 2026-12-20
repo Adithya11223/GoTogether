@@ -17,6 +17,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Avatar } from '@/components/ui/Avatar';
+import { BrandText } from '@/components/ui/BrandWordmark';
 import { FontFamily, Radius, Spacing } from '@/constants/theme';
 import { useAuth } from '@/providers/AuthProvider';
 import {
@@ -190,7 +191,7 @@ export function IncomingCallBanner() {
             <MaterialIcons name="lock" size={13} color="#5EEAD4" />
             <Text style={styles.privacyText}>Private ID Call · No phone number shared</Text>
           </View>
-          <Text style={styles.appTag}>GoTogether Voice Call</Text>
+          <BrandText tone="dark" style={styles.appTag}>GoTogether Voice Call</BrandText>
         </View>
 
         {/* Center caller showcase with pulsing sonar rings */}

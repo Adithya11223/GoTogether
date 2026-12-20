@@ -12,6 +12,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { BrandText } from '@/components/ui/BrandWordmark';
 import { ErrorStateCard } from '@/components/ui/ErrorStateCard';
 import { GoTogetherLoader, SkeletonCardList } from '@/components/ui/GoTogetherLoader';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
@@ -111,9 +112,9 @@ export default function ProfileVehiclesScreen() {
               <MaterialIcons name="directions-car" size={26} color={Palette.primary} />
             </View>
             <Text style={styles.emptyTitle}>No vehicles saved yet</Text>
-            <Text style={styles.emptyDesc}>
+            <BrandText style={styles.emptyDesc}>
               Register your car, SUV, or bike to start publishing rides on GoTogether.
-            </Text>
+            </BrandText>
           </View>
         ) : (
           vehicles.map((vehicle) => {

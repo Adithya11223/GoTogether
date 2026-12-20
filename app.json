@@ -17,7 +17,7 @@
       "package": "com.gotogether.pooling",
       "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
-        "backgroundColor": "#030303",
+        "backgroundColor": "#000000",
         "foregroundImage": "./assets/images/gotogether-icon.png"
       },
       "predictiveBackGestureEnabled": false,
@@ -37,7 +37,25 @@
         "android.permission.FOREGROUND_SERVICE",
         "android.permission.FOREGROUND_SERVICE_MICROPHONE",
         "android.permission.VIBRATE",
-        "android.permission.USE_FULL_SCREEN_INTENT"
+        "android.permission.USE_FULL_SCREEN_INTENT",
+        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+        "android.permission.ACCESS_COARSE_LOCATION",
+        "android.permission.ACCESS_FINE_LOCATION",
+        "android.permission.CAMERA",
+        "android.permission.RECORD_AUDIO",
+        "android.permission.MODIFY_AUDIO_SETTINGS",
+        "android.permission.POST_NOTIFICATIONS",
+        "android.permission.ACCESS_NETWORK_STATE",
+        "android.permission.INTERNET",
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.WAKE_LOCK",
+        "android.permission.BLUETOOTH",
+        "android.permission.BLUETOOTH_CONNECT",
+        "android.permission.FOREGROUND_SERVICE",
+        "android.permission.FOREGROUND_SERVICE_MICROPHONE",
+        "android.permission.VIBRATE",
+        "android.permission.USE_FULL_SCREEN_INTENT",
+        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"
       ]
     },
     "web": {
@@ -49,7 +67,7 @@
       [
         "expo-splash-screen",
         {
-          "backgroundColor": "#030303",
+          "backgroundColor": "#000000",
           "image": "./assets/images/gotogether-icon.png",
           "imageWidth": 180
         }
@@ -106,6 +124,12 @@
         "projectId": "944a9055-3824-4580-b79f-196a2dc2ee81"
       }
     },
-    "owner": "adithya1026s-team"
+    "owner": "adithya1026s-team",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/944a9055-3824-4580-b79f-196a2dc2ee81"
+    }
   }
 }

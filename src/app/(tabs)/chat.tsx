@@ -11,6 +11,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Avatar } from '@/components/ui/Avatar';
+import { BrandText } from '@/components/ui/BrandWordmark';
 import { ErrorStateCard } from '@/components/ui/ErrorStateCard';
 import { GoTogetherLoader, SkeletonCardList } from '@/components/ui/GoTogetherLoader';
 import { IosScrollView } from '@/components/ui/IosScrollView';
@@ -195,7 +196,7 @@ export default function ChatTabScreen() {
       <View style={[styles.header, { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }]}>
         <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
           <Text style={styles.title}>Messages</Text>
-          <Text style={styles.subtitle}>Private GoTogether ID chats by ride</Text>
+          <BrandText style={styles.subtitle}>Private GoTogether ID chats by ride</BrandText>
         </View>
         <ThemeToggleButton size={38} />
       </View>

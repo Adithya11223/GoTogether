@@ -13,6 +13,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { BrandText } from '@/components/ui/BrandWordmark';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { FontFamily, AppPalette, Radius, Shadow, Spacing } from '@/constants/theme';
@@ -82,7 +83,10 @@ export default function RegisterScreen() {
         travelRole: role,
       });
       await refreshProfile();
-      router.replace('/(tabs)');
+      router.replace({
+        pathname: '/otp-verification',
+        params: { email: trimmedEmail, sent: '1', source: 'signup' },
+      });
     } catch (error) {
       setErrorMsg(
         getFriendlyFirebaseError(error, 'Unable to create your account right now.')
@@ -109,7 +113,7 @@ export default function RegisterScreen() {
           showsVerticalScrollIndicator={false}>
           {/* Role Selection */}
           <View style={styles.section}>
-            <Text style={styles.sectionLabel}>How will you use GoTogether?</Text>
+            <BrandText style={styles.sectionLabel}>How will you use GoTogether?</BrandText>
             <View style={styles.roleGrid}>
               {ROLE_OPTIONS.map((option) => {
                 const selected = role === option.id;
@@ -201,10 +205,9 @@ export default function RegisterScreen() {
                 <MaterialIcons name="check" size={14} color={Palette.onPrimary} />
               ) : null}
             </View>
-            <Text style={styles.termsText}>
-              I agree to GoTogether&apos;s community safety guidelines. My phone number stays
-              private and calls use my unique GoTogether ID.
-            </Text>
+            <BrandText style={styles.termsText}>
+              {"I agree to GoTogether's community safety guidelines. My phone number stays private and calls use my unique GoTogether ID."}
+            </BrandText>
           </Pressable>
 
           {errorMsg ? (

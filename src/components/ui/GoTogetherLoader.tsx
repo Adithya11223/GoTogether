@@ -1,7 +1,8 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import React, { useEffect, useState } from 'react';
-import { Animated, Easing, StyleSheet, Text, View, type StyleProp, type ViewStyle } from 'react-native';
+import { Animated, Easing, StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 
+import { BrandText } from '@/components/ui/BrandWordmark';
 import { FontFamily, Radius, Shadow, Spacing } from '@/constants/theme';
 import { useTheme } from '@/providers/ThemeProvider';
 
@@ -163,15 +164,17 @@ export function GoTogetherLoader({
           </View>
         </View>
 
-        <Text
+        <BrandText
           style={[
             variant === 'inline' ? styles.inlineLabel : styles.fullLabel,
             { color: variant === 'inline' ? colors.onSurfaceVariant : colors.onSurface },
           ]}>
           {label}
-        </Text>
+        </BrandText>
         {variant === 'full' && sublabel ? (
-          <Text style={[styles.sublabel, { color: colors.onSurfaceVariant }]}>{sublabel}</Text>
+          <BrandText style={[styles.sublabel, { color: colors.onSurfaceVariant }]}>
+            {sublabel}
+          </BrandText>
         ) : null}
       </View>
     </View>

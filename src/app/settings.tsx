@@ -13,6 +13,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Avatar } from '@/components/ui/Avatar';
+import { BrandText } from '@/components/ui/BrandWordmark';
 import { IosScrollView } from '@/components/ui/IosScrollView';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
@@ -635,7 +636,7 @@ export default function SettingsScreen() {
           </View>
         ) : null}
 
-        <Text style={styles.versionText}>GoTogether v1.0.0 • Made for Indian Highways</Text>
+        <BrandText style={styles.versionText}>GoTogether v1.0.0 • Made for Indian Highways</BrandText>
       </IosScrollView>
     </SafeAreaView>
   );

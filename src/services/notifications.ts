@@ -172,7 +172,8 @@ export async function deleteNotification(notificationId: string): Promise<void> 
 }
 
 /**
- * Clears all notification documents owned by `userId`.
+ * Permanently deletes ALL notification documents owned by `userId` from Firestore
+ * (chunked in batches of 450 to respect Firestore's 500-op batch limit).
  * Leaves rides, bookings, chats, and reviews completely untouched.
  */
 export async function clearAllNotifications(userId: string): Promise<void> {
@@ -182,9 +183,12 @@ export async function clearAllNotifications(userId: string): Promise<void> {
   );
   if (snapshot.empty) return;
 
-  const batch = writeBatch(firestore);
-  for (const item of snapshot.docs) {
-    batch.delete(item.ref);
+  const docs = snapshot.docs;
+  for (let i = 0; i < docs.length; i += 450) {
+    const batch = writeBatch(firestore);
+    for (const item of docs.slice(i, i + 450)) {
+      batch.delete(item.ref);
+    }
+    await batch.commit();
   }
-  await batch.commit();
 }

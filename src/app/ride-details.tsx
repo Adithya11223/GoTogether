@@ -14,6 +14,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Avatar } from '@/components/ui/Avatar';
+import { BrandText } from '@/components/ui/BrandWordmark';
 import { ErrorStateCard } from '@/components/ui/ErrorStateCard';
 import { GoTogetherLoader } from '@/components/ui/GoTogetherLoader';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
@@ -313,7 +314,7 @@ export default function RideDetailsScreen() {
                     <MaterialIcons name="verified-user" size={16} color={Palette.primary} />
                   ) : null}
                 </View>
-                <Text style={styles.stopSub}>
+                <BrandText style={styles.stopSub}>
                   {liveDriverRating !== null
                     ? liveDriverRatingCount > 0
                       ? `${liveDriverRating.toFixed(1)} ★ (${liveDriverRatingCount} ${
@@ -321,7 +322,7 @@ export default function RideDetailsScreen() {
                         })`
                       : `${liveDriverRating.toFixed(1)} ★ rating`
                     : 'New GoTogether pooler'}
-                </Text>
+                </BrandText>
               </View>
             </View>
             <View style={styles.lockPill}>

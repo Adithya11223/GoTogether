@@ -161,7 +161,7 @@ export default function NotificationsScreen() {
     if (!user || items.length === 0 || clearingAll) return;
     Alert.alert(
       'Clear all notifications?',
-      'This only removes alerts from your Notifications list. Your rides, bookings, and chats will not be affected.',
+      'This permanently deletes all alerts from your database inbox. Your rides, bookings, and chats will not be affected.',
       [
         { text: 'Cancel', style: 'cancel' },
         {

@@ -2,6 +2,8 @@ import {
   User,
   createUserWithEmailAndPassword,
   onAuthStateChanged,
+  reload,
+  sendEmailVerification,
   sendPasswordResetEmail,
   signInWithEmailAndPassword,
   signOut as firebaseSignOut,
@@ -42,12 +44,30 @@ export async function signUpWithEmail(params: {
     displayName: params.fullName.trim(),
   });
 
+  // Send real free Firebase email verification link immediately on account creation
+  sendEmailVerification(credential.user).catch(() => {});
+
   // Creates public-safe users/{uid} (with privateId) + owner-only users/{uid}/private/account
   return ensureUserProfile(credential.user, {
     fullName: params.fullName.trim(),
     phoneNumber: params.phoneNumber?.trim(),
     travelRole: params.travelRole ?? 'both',
   });
+}
+
+export async function sendVerificationEmail(user?: User | null): Promise<void> {
+  const target = user ?? requireAuth().currentUser;
+  if (!target) {
+    throw new Error('Please sign in first to resend the verification email.');
+  }
+  await sendEmailVerification(target);
+}
+
+export async function refreshEmailVerified(): Promise<boolean> {
+  const current = requireAuth().currentUser;
+  if (!current) return false;
+  await reload(current);
+  return Boolean(requireAuth().currentUser?.emailVerified);
 }
 
 export async function requestPasswordReset(email: string) {

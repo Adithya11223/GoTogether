@@ -13,6 +13,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Avatar } from '@/components/ui/Avatar';
+import { BrandText } from '@/components/ui/BrandWordmark';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { FontFamily, AppPalette, Radius, Shadow, Spacing } from '@/constants/theme';
@@ -143,9 +144,9 @@ export default function PublishSelectVehicleScreen() {
                 <MaterialIcons name="directions-car" size={26} color={Palette.primary} />
               </View>
               <Text style={styles.emptyTitle}>No vehicles added yet</Text>
-              <Text style={styles.emptyDesc}>
+              <BrandText style={styles.emptyDesc}>
                 Register your car, SUV, or bike to publish your first ride on GoTogether.
-              </Text>
+              </BrandText>
             </View>
           ) : (
             <View style={styles.list}>

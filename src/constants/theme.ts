@@ -144,6 +144,14 @@ export const FontFamily = {
   monoSemiBold: 'FiraCode_600SemiBold',
 } as const;
 
+/** Exact brand identity colors sampled directly from assets/images/gotogether-icon.png */
+export const BrandIdentity = {
+  red: '#FA4E53',
+  white: '#FFFFFF',
+  darkInk: '#0F172A',
+  iconBackground: '#000000',
+} as const;
+
 /** Backwards-compatible font mapping used by starter template helpers */
 export const Fonts = {
   sans: FontFamily.regular,

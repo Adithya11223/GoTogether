@@ -2,6 +2,7 @@ import type { User } from 'firebase/auth';
 import {
   collection,
   deleteDoc,
+  deleteField,
   doc,
   getDoc,
   getDocs,
@@ -262,6 +263,17 @@ export async function ensureUserProfile(
       }),
       { merge: true }
     );
+  }
+
+  // Scrub any legacy private PII fields from public users/{uid} once migrated safely
+  const legacyScrub: Record<string, unknown> = {};
+  for (const key of PRIVATE_KEYS) {
+    if (key in existingPublic) {
+      legacyScrub[key] = deleteField();
+    }
+  }
+  if (Object.keys(legacyScrub).length > 0) {
+    await updateDoc(publicRef, { ...legacyScrub, updatedAt: now }).catch(() => {});
   }
 
   const merged = await getUserProfile(firebaseUser.uid);

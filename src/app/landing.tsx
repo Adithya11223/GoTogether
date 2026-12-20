@@ -5,6 +5,7 @@ import React, { useMemo } from 'react';
 import { Image, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { BrandText } from '@/components/ui/BrandWordmark';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { SecondaryButton } from '@/components/ui/SecondaryButton';
 import { AppPalette, FontFamily, Radius, Shadow, Spacing } from '@/constants/theme';
@@ -74,9 +75,9 @@ export default function LandingScreen() {
           <View style={styles.heroSection}>
             <View style={[styles.logoCard, Shadow.card]}>
               <Image
-                source={require('@/assets/images/gotogether-logo.jpg')}
+                source={require('@/assets/images/gotogether-icon.png')}
                 style={styles.logo}
-                resizeMode="contain"
+                resizeMode="cover"
               />
             </View>
 
@@ -97,7 +98,7 @@ export default function LandingScreen() {
                 </View>
                 <View style={styles.pillarBody}>
                   <Text style={styles.pillarTitle}>{pillar.title}</Text>
-                  <Text style={styles.pillarDesc}>{pillar.description}</Text>
+                  <BrandText style={styles.pillarDesc}>{pillar.description}</BrandText>
                 </View>
               </View>
             ))}
@@ -148,10 +149,10 @@ const makeStyles = (Palette: AppPalette) => StyleSheet.create({
     width: 120,
     height: 120,
     borderRadius: Radius.xl,
-    backgroundColor: Palette.surfaceCard,
+    backgroundColor: '#000000',
     borderWidth: 1,
-    borderColor: Palette.outlineVariant,
-    padding: Spacing.sm,
+    borderColor: 'rgba(255, 255, 255, 0.14)',
+    padding: 0,
     alignItems: 'center',
     justifyContent: 'center',
     overflow: 'hidden',

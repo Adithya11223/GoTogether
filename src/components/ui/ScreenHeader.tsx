@@ -3,6 +3,7 @@ import { Href } from 'expo-router';
 import React from 'react';
 import { Image, Pressable, StyleSheet, Text, View } from 'react-native';
 
+import { BrandText } from '@/components/ui/BrandWordmark';
 import { FontFamily, Radius, Spacing } from '@/constants/theme';
 import { useTheme } from '@/providers/ThemeProvider';
 import { safeBack } from '@/utils/navigation';
@@ -56,9 +57,9 @@ export function ScreenHeader({
             {title}
           </Text>
           {subtitle ? (
-            <Text style={[styles.subtitle, { color: colors.onSurfaceVariant }]} numberOfLines={1}>
+            <BrandText style={[styles.subtitle, { color: colors.onSurfaceVariant }]} numberOfLines={1}>
               {subtitle}
-            </Text>
+            </BrandText>
           ) : null}
         </View>
       </View>
@@ -69,12 +70,12 @@ export function ScreenHeader({
         <View
           style={[
             styles.logoWrap,
-            { backgroundColor: colors.surfaceCard, borderColor: colors.outlineVariant },
+            { backgroundColor: '#000000', borderColor: 'rgba(255, 255, 255, 0.14)' },
           ]}>
           <Image
-            source={require('@/assets/images/gotogether-logo.jpg')}
+            source={require('@/assets/images/gotogether-icon.png')}
             style={styles.logo}
-            resizeMode="contain"
+            resizeMode="cover"
           />
         </View>
       ) : null}
@@ -131,8 +132,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   logo: {
-    width: 34,
-    height: 34,
+    width: 40,
+    height: 40,
   },
   pressed: {
     opacity: 0.75,

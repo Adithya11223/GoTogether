@@ -1,34 +1,51 @@
 import { MaterialIcons } from '@expo/vector-icons';
+import * as Haptics from 'expo-haptics';
 import { router, useLocalSearchParams } from 'expo-router';
-import React, { useEffect, useRef, useState, useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Alert,
-  KeyboardAvoidingView,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { BrandText } from '@/components/ui/BrandWordmark';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
-import { FontFamily, AppPalette, Radius, Shadow, Spacing } from '@/constants/theme';
+import { SecondaryButton } from '@/components/ui/SecondaryButton';
+import { AppPalette, FontFamily, Radius, Shadow, Spacing } from '@/constants/theme';
+import { useAuth } from '@/providers/AuthProvider';
 import { useTheme } from '@/providers/ThemeProvider';
+import {
+  refreshEmailVerified,
+  sendVerificationEmail,
+  signOut,
+} from '@/services/auth';
+import { getFriendlyFirebaseError } from '@/utils/error-messages';
 
-const OTP_LENGTH = 6;
-
-export default function OtpVerificationScreen() {
+export default function EmailVerificationScreen() {
   const { colors: Palette } = useTheme();
   const styles = useMemo(() => makeStyles(Palette), [Palette]);
-  const { phone } = useLocalSearchParams<{ phone?: string }>();
-  const [digits, setDigits] = useState<string[]>(Array(OTP_LENGTH).fill(''));
-  const [cooldown, setCooldown] = useState(30);
-  const [statusMessage, setStatusMessage] = useState("Didn't receive it?");
-  const inputs = useRef<(React.ComponentRef<typeof TextInput> | null)[]>([]);
+  const { user, refreshProfile } = useAuth();
+  const { email: emailParam, sent } = useLocalSearchParams<{
+    email?: string;
+    sent?: string;
+    source?: string;
+  }>();
+
+  const targetEmail = (emailParam || user?.email || '').trim();
+  const [cooldown, setCooldown] = useState(sent === '1' ? 60 : 0);
+  const [checking, setChecking] = useState(false);
+  const [resending, setResending] = useState(false);
+  const [statusMessage, setStatusMessage] = useState(
+    sent === '1'
+      ? 'We sent a verification link to your inbox.'
+      : 'Tap resend below if you need a fresh verification link.'
+  );
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   useEffect(() => {
     if (cooldown <= 0) return;
@@ -38,41 +55,62 @@ export default function OtpVerificationScreen() {
     return () => clearInterval(timer);
   }, [cooldown]);
 
-  const handleChangeDigit = (value: string, index: number) => {
-    const clean = value.replace(/[^0-9]/g, '').slice(-1);
-    setDigits((prev) => {
-      const next = [...prev];
-      next[index] = clean;
-      return next;
-    });
-    if (clean && index < OTP_LENGTH - 1) {
-      inputs.current[index + 1]?.focus();
+  const handleCheckVerified = async () => {
+    setErrorMsg(null);
+    setChecking(true);
+    try {
+      const verified = await refreshEmailVerified();
+      if (verified) {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+        await refreshProfile().catch(() => {});
+        router.replace('/(tabs)');
+      } else {
+        Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
+        setErrorMsg(
+          'Email not verified yet. Open the link we sent to your email (also check Spam/Junk), then tap again.'
+        );
+      }
+    } catch (err) {
+      setErrorMsg(getFriendlyFirebaseError(err, 'Unable to check verification status right now.'));
+    } finally {
+      setChecking(false);
     }
   };
 
-  const handleKeyPress = (key: string, index: number) => {
-    if (key === 'Backspace' && !digits[index] && index > 0) {
-      inputs.current[index - 1]?.focus();
+  const handleResend = async () => {
+    if (cooldown > 0 || resending) return;
+    setErrorMsg(null);
+    setResending(true);
+    try {
+      await sendVerificationEmail(user);
+      setCooldown(60);
+      setStatusMessage(
+        targetEmail
+          ? `New verification link sent to ${targetEmail}.`
+          : 'New verification link sent.'
+      );
+      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+    } catch (err) {
+      setErrorMsg(getFriendlyFirebaseError(err, 'Could not resend verification email.'));
+    } finally {
+      setResending(false);
     }
   };
 
-  const handleResend = () => {
-    setCooldown(30);
-    setStatusMessage(phone ? `New OTP requested for ${phone}` : 'New 6-digit OTP requested');
-  };
-
-  const handleVerify = () => {
-    const code = digits.join('');
-    if (code.length < OTP_LENGTH) {
-      Alert.alert('Incomplete code', 'Please enter all 6 digits of your verification code.');
-      return;
-    }
+  const handleSwitchAccount = () => {
     Alert.alert(
-      'Phone Auth Setup Needed',
-      'Enable Phone Authentication in Firebase Console (with a native dev build for SMS verification) to verify real OTP codes. For now, you can sign in using Email & Password.',
+      'Use a different email?',
+      'You will be signed out so you can sign in or create an account with another email.',
       [
-        { text: 'Use Email Sign In', onPress: () => router.replace('/login') },
         { text: 'Cancel', style: 'cancel' },
+        {
+          text: 'Sign Out',
+          style: 'destructive',
+          onPress: async () => {
+            await signOut().catch(() => {});
+            router.replace('/login');
+          },
+        },
       ]
     );
   };
@@ -80,214 +118,243 @@ export default function OtpVerificationScreen() {
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
       <ScreenHeader
-        title="OTP Verification"
-        subtitle="Verify your mobile number"
+        title="Verify Your Email"
+        subtitle="Real email verification"
         showLogo
       />
 
-      <KeyboardAvoidingView
-        style={styles.flex}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <ScrollView
-          contentContainerStyle={styles.scrollContent}
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={false}>
-          <View style={styles.hero}>
-            <View style={[styles.iconCircle, Shadow.card]}>
-              <MaterialIcons name="sms" size={30} color={Palette.onPrimaryContainer} />
-            </View>
-            <Text style={styles.headline}>Enter 6-digit code</Text>
-            <View style={styles.subRow}>
-              <Text style={styles.subtext}>
-                Sent via SMS to{' '}
-                <Text style={styles.phoneText}>{phone || 'your mobile number'}</Text>
-              </Text>
-              <Pressable onPress={() => router.back()}>
-                <Text style={styles.editLink}>Edit</Text>
-              </Pressable>
-            </View>
+      <ScrollView
+        contentContainerStyle={styles.scrollContent}
+        showsVerticalScrollIndicator={false}>
+        <View style={styles.hero}>
+          <View style={[styles.iconCircle, Shadow.card]}>
+            <MaterialIcons name="mark-email-unread" size={34} color={Palette.primary} />
           </View>
-
-          <View style={[styles.otpCard, Shadow.card]}>
-            <View style={styles.boxRow}>
-              {digits.map((digit, index) => (
-                <TextInput
-                  key={index}
-                  ref={(el) => {
-                    inputs.current[index] = el;
-                  }}
-                  value={digit}
-                  onChangeText={(value) => handleChangeDigit(value, index)}
-                  onKeyPress={({ nativeEvent }) => handleKeyPress(nativeEvent.key, index)}
-                  keyboardType="number-pad"
-                  maxLength={1}
-                  textAlign="center"
-                  accessibilityLabel={`OTP digit ${index + 1}`}
-                  style={[styles.otpBox, digit ? styles.otpBoxFilled : null]}
-                />
-              ))}
-            </View>
-
-            <View style={styles.resendRow}>
-              <Text style={styles.resendStatus}>{statusMessage}</Text>
-              <Pressable onPress={handleResend} disabled={cooldown > 0}>
-                <Text style={[styles.resendBtn, cooldown > 0 && styles.resendDisabled]}>
-                  {cooldown > 0
-                    ? `Resend OTP (00:${String(cooldown).padStart(2, '0')})`
-                    : 'Resend OTP'}
-                </Text>
-              </Pressable>
-            </View>
-          </View>
-
-          <View style={styles.privacyCard}>
-            <MaterialIcons name="lock" size={20} color={Palette.primary} />
-            <Text style={styles.privacyText}>
-              Your mobile number is never shared with other travelers. In-app calls use your private
-              GoTogether ID.
-            </Text>
-          </View>
-        </ScrollView>
-
-        <View style={styles.stickyFooter}>
-          <PrimaryButton
-            label="Verify & Continue"
-            onPress={handleVerify}
-            leftIcon={<MaterialIcons name="verified" size={18} color={Palette.onPrimary} />}
-          />
+          <Text style={styles.headline}>Check your email inbox</Text>
+          <Text style={styles.subtext}>
+            We sent a free 1-tap verification link to{' '}
+            <Text style={styles.emailHighlight}>{targetEmail || 'your email address'}</Text>.
+          </Text>
         </View>
-      </KeyboardAvoidingView>
+
+        <View style={[styles.card, Shadow.card]}>
+          <View style={styles.stepRow}>
+            <View style={styles.stepBadge}>
+              <Text style={styles.stepNum}>1</Text>
+            </View>
+            <Text style={styles.stepText}>Open your email app (Gmail / Outlook / etc.)</Text>
+          </View>
+          <View style={styles.stepRow}>
+            <View style={styles.stepBadge}>
+              <Text style={styles.stepNum}>2</Text>
+            </View>
+            <BrandText style={styles.stepText}>
+              Tap the verification link from GoTogether (check Spam/Junk if missing)
+            </BrandText>
+          </View>
+          <View style={styles.stepRow}>
+            <View style={styles.stepBadge}>
+              <Text style={styles.stepNum}>3</Text>
+            </View>
+            <Text style={styles.stepText}>Come back and tap &quot;I&apos;ve Verified — Continue&quot;</Text>
+          </View>
+
+          <View style={styles.statusBox}>
+            <MaterialIcons name="info-outline" size={16} color={Palette.primary} />
+            <Text style={styles.statusText}>{statusMessage}</Text>
+          </View>
+
+          <Pressable
+            disabled={cooldown > 0 || resending}
+            onPress={handleResend}
+            style={styles.resendBtn}>
+            <Text style={[styles.resendText, (cooldown > 0 || resending) && styles.resendDisabled]}>
+              {resending
+                ? 'Sending...'
+                : cooldown > 0
+                  ? `Resend email in 00:${String(cooldown).padStart(2, '0')}`
+                  : 'Resend verification email'}
+            </Text>
+          </Pressable>
+        </View>
+
+        {errorMsg ? (
+          <View style={styles.errorBox}>
+            <MaterialIcons name="error-outline" size={16} color={Palette.error} />
+            <Text style={styles.errorText}>{errorMsg}</Text>
+          </View>
+        ) : null}
+
+        <View style={styles.privacyCard}>
+          <MaterialIcons name="lock" size={20} color={Palette.primary} />
+          <BrandText style={styles.privacyText}>
+            Your email and mobile number are never shared with other travelers. In-app calls use
+            your private GoTogether ID.
+          </BrandText>
+        </View>
+      </ScrollView>
+
+      <View style={styles.stickyFooter}>
+        <PrimaryButton
+          label="I've Verified — Continue"
+          loading={checking}
+          onPress={handleCheckVerified}
+          leftIcon={<MaterialIcons name="verified" size={18} color={Palette.onPrimary} />}
+        />
+        <SecondaryButton
+          label="Use a Different Email"
+          muted
+          onPress={handleSwitchAccount}
+        />
+      </View>
     </SafeAreaView>
   );
 }
 
-const makeStyles = (Palette: AppPalette) => StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: Palette.surface,
-  },
-  flex: {
-    flex: 1,
-  },
-  scrollContent: {
-    paddingHorizontal: Spacing.pageX,
-    paddingTop: Spacing.xl,
-    paddingBottom: Spacing.xl,
-    gap: Spacing.lg,
-  },
-  hero: {
-    alignItems: 'center',
-    gap: Spacing.sm,
-  },
-  iconCircle: {
-    width: 64,
-    height: 64,
-    borderRadius: 32,
-    backgroundColor: Palette.primaryContainer,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  headline: {
-    fontFamily: FontFamily.bold,
-    fontSize: 20,
-    lineHeight: 26,
-    color: Palette.onSurface,
-  },
-  subRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    flexWrap: 'wrap',
-    gap: 6,
-  },
-  subtext: {
-    fontFamily: FontFamily.regular,
-    fontSize: 14,
-    color: Palette.onSurfaceVariant,
-  },
-  phoneText: {
-    fontFamily: FontFamily.monoSemiBold,
-    fontSize: 13,
-    color: Palette.onSurface,
-  },
-  editLink: {
-    fontFamily: FontFamily.semiBold,
-    fontSize: 13,
-    color: Palette.primary,
-  },
-  otpCard: {
-    backgroundColor: Palette.surfaceCard,
-    borderRadius: Radius.lg,
-    borderWidth: 1,
-    borderColor: Palette.outlineVariant,
-    padding: Spacing.lg,
-    gap: Spacing.lg,
-  },
-  boxRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    gap: Spacing.sm,
-  },
-  otpBox: {
-    flex: 1,
-    height: 52,
-    borderRadius: Radius.md,
-    backgroundColor: Palette.surfaceMuted,
-    borderWidth: 1.5,
-    borderColor: Palette.outlineVariant,
-    fontFamily: FontFamily.monoSemiBold,
-    fontSize: 20,
-    color: Palette.onSurface,
-  },
-  otpBoxFilled: {
-    borderColor: Palette.primary,
-    borderWidth: 2,
-    backgroundColor: Palette.surfaceCard,
-  },
-  resendRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingTop: Spacing.sm,
-    borderTopWidth: 1,
-    borderTopColor: Palette.outlineVariant,
-  },
-  resendStatus: {
-    fontFamily: FontFamily.regular,
-    fontSize: 12,
-    color: Palette.onSurfaceVariant,
-    flex: 1,
-  },
-  resendBtn: {
-    fontFamily: FontFamily.semiBold,
-    fontSize: 12,
-    color: Palette.primary,
-  },
-  resendDisabled: {
-    opacity: 0.65,
-  },
-  privacyCard: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: Spacing.sm,
-    borderRadius: Radius.md,
-    backgroundColor: Palette.primaryContainer,
-    borderWidth: 1,
-    borderColor: Palette.outlineVariant,
-    padding: Spacing.md,
-  },
-  privacyText: {
-    flex: 1,
-    fontFamily: FontFamily.regular,
-    fontSize: 12,
-    lineHeight: 17,
-    color: Palette.onPrimaryContainer,
-  },
-  stickyFooter: {
-    backgroundColor: Palette.surfaceCard,
-    borderTopWidth: 1,
-    borderTopColor: Palette.outlineVariant,
-    paddingHorizontal: Spacing.pageX,
-    paddingVertical: Spacing.md,
-  },
-});
+const makeStyles = (Palette: AppPalette) =>
+  StyleSheet.create({
+    safeArea: {
+      flex: 1,
+      backgroundColor: Palette.surface,
+    },
+    scrollContent: {
+      paddingHorizontal: Spacing.pageX,
+      paddingVertical: Spacing.xl,
+      gap: Spacing.lg,
+    },
+    hero: {
+      alignItems: 'center',
+      gap: Spacing.sm,
+      paddingTop: Spacing.sm,
+    },
+    iconCircle: {
+      width: 72,
+      height: 72,
+      borderRadius: 36,
+      backgroundColor: Palette.primaryContainer,
+      alignItems: 'center',
+      justifyContent: 'center',
+      marginBottom: Spacing.xs,
+    },
+    headline: {
+      fontFamily: FontFamily.bold,
+      fontSize: 22,
+      lineHeight: 28,
+      color: Palette.onSurface,
+      textAlign: 'center',
+    },
+    subtext: {
+      fontFamily: FontFamily.regular,
+      fontSize: 14,
+      lineHeight: 20,
+      color: Palette.onSurfaceVariant,
+      textAlign: 'center',
+      maxWidth: 320,
+    },
+    emailHighlight: {
+      fontFamily: FontFamily.semiBold,
+      color: Palette.onSurface,
+    },
+    card: {
+      backgroundColor: Palette.surfaceCard,
+      borderRadius: Radius.lg,
+      borderWidth: 1,
+      borderColor: Palette.outlineVariant,
+      padding: Spacing.lg,
+      gap: Spacing.md,
+    },
+    stepRow: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: Spacing.sm,
+    },
+    stepBadge: {
+      width: 24,
+      height: 24,
+      borderRadius: 12,
+      backgroundColor: Palette.primaryContainer,
+      alignItems: 'center',
+      justifyContent: 'center',
+    },
+    stepNum: {
+      fontFamily: FontFamily.bold,
+      fontSize: 12,
+      color: Palette.onPrimaryContainer,
+    },
+    stepText: {
+      flex: 1,
+      fontFamily: FontFamily.regular,
+      fontSize: 13,
+      lineHeight: 19,
+      color: Palette.onSurface,
+    },
+    statusBox: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: Spacing.xs,
+      backgroundColor: Palette.surfaceMuted,
+      borderRadius: Radius.md,
+      padding: Spacing.sm,
+    },
+    statusText: {
+      flex: 1,
+      fontFamily: FontFamily.regular,
+      fontSize: 12,
+      lineHeight: 17,
+      color: Palette.onSurfaceVariant,
+    },
+    resendBtn: {
+      alignSelf: 'center',
+      paddingVertical: Spacing.xs,
+      paddingHorizontal: Spacing.md,
+    },
+    resendText: {
+      fontFamily: FontFamily.semiBold,
+      fontSize: 13,
+      color: Palette.primary,
+    },
+    resendDisabled: {
+      color: Palette.onSurfaceVariant,
+    },
+    errorBox: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: Spacing.xs,
+      backgroundColor: Palette.errorContainer,
+      borderRadius: Radius.md,
+      padding: Spacing.md,
+    },
+    errorText: {
+      flex: 1,
+      fontFamily: FontFamily.semiBold,
+      fontSize: 12,
+      lineHeight: 18,
+      color: Palette.onErrorContainer,
+    },
+    privacyCard: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: Spacing.sm,
+      padding: Spacing.md,
+      borderRadius: Radius.lg,
+      backgroundColor: Palette.surfaceMuted,
+      borderWidth: 1,
+      borderColor: Palette.outlineVariant,
+    },
+    privacyText: {
+      flex: 1,
+      fontFamily: FontFamily.regular,
+      fontSize: 12,
+      lineHeight: 18,
+      color: Palette.onSurfaceVariant,
+    },
+    stickyFooter: {
+      paddingHorizontal: Spacing.pageX,
+      paddingTop: Spacing.sm,
+      paddingBottom: Spacing.md,
+      gap: Spacing.sm,
+      borderTopWidth: 1,
+      borderTopColor: Palette.outlineVariant,
+      backgroundColor: Palette.surface,
+    },
+  });

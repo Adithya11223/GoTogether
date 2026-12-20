@@ -11,6 +11,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { BrandText } from '@/components/ui/BrandWordmark';
 import { PermissionRationaleModal } from '@/components/ui/PermissionModal';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
@@ -134,10 +135,10 @@ export default function PermissionsScreen() {
             <Text style={styles.heroTitle}>
               {isLoading ? 'Checking access...' : `${grantedCount} of 4 permissions allowed`}
             </Text>
-            <Text style={styles.heroSub}>
+            <BrandText style={styles.heroSub}>
               GoTogether only asks for access when needed and never shares your mobile number or
               private verification photos.
-            </Text>
+            </BrandText>
           </View>
         </View>
 

@@ -319,7 +319,7 @@ export async function publishRide(input: Omit<Ride, 'id' | 'createdAt' | 'update
     if (estimatedDurationMin === undefined) estimatedDurationMin = metrics.durationMin;
   }
 
-  // Enforce core business rules: >= 2 km road distance, bike = 1 seat, car = 1–6 seats
+  // Enforce core business rules: >= 2 km road distance, bike = 1 seat, car = 1–7 seats
   const ruleCheck = validatePublishRideRules({
     vehicleType: input.vehicleType,
     totalSeats: input.totalSeats,

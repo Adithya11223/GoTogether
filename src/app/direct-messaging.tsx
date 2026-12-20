@@ -18,6 +18,7 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 
 import { Avatar } from '@/components/ui/Avatar';
+import { BrandText } from '@/components/ui/BrandWordmark';
 import { ErrorStateCard } from '@/components/ui/ErrorStateCard';
 import { GoTogetherLoader } from '@/components/ui/GoTogetherLoader';
 import { SeatPositionBadge } from '@/components/ui/SeatPositionBadge';
@@ -205,7 +206,7 @@ export default function DirectMessagingScreen() {
                     <MaterialIcons name="verified-user" size={15} color={Palette.primary} />
                   ) : null}
                 </View>
-                <Text style={styles.statusSub}>Private GoTogether ID</Text>
+                <BrandText style={styles.statusSub}>Private GoTogether ID</BrandText>
               </View>
             </Pressable>
           </View>
