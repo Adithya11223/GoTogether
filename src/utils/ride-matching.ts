@@ -45,6 +45,7 @@ export interface InsertionDetourMetrics {
   detourMinutes: number;
   newDurationSec?: number;
   newDistanceKm?: number;
+  provider?: 'osrm' | 'estimate';
 }
 
 export interface ThreeStageMatchOptions {
@@ -749,8 +750,9 @@ export function matchRideToSearch(
     return makeRejectedMatch('below_min_distance', ride, 0, 0, totalRouteKm);
   }
 
+  const corridorRefKm = Math.max(passengerTripKm, totalRouteKm * 0.5);
   const effectiveMaxDetourKm =
-    maxDetourKm !== undefined ? maxDetourKm : getRecommendedMaxDetourKm(passengerTripKm);
+    maxDetourKm !== undefined ? maxDetourKm : getRecommendedMaxDetourKm(corridorRefKm);
 
   // Fast O(1) bounding-box pre-filter before projecting across all polyline segments
   const bbox = computeRouteBoundingBox(routePoints);
@@ -1302,9 +1304,10 @@ export async function runThreeStageRideMatching(
   if (options.calculateInsertionDetour && filters.originPoint && filters.destinationPoint) {
     const detourResults = await Promise.allSettled(
       stage2.map((entry) => {
-        const originalDurationSec =
-          entry.ride.totalDurationSec ??
-          (entry.ride.estimatedDurationMin ? entry.ride.estimatedDurationMin * 60 : 0);
+        const estimatedSec = entry.ride.estimatedDurationMin
+          ? entry.ride.estimatedDurationMin * 60
+          : 0;
+        const originalDurationSec = Math.max(entry.ride.totalDurationSec ?? 0, estimatedSec);
         return options.calculateInsertionDetour!({
           ride: entry.ride,
           origin: entry.ride.origin,
@@ -1320,14 +1323,23 @@ export async function runThreeStageRideMatching(
       const entry = stage2[i];
       const maxDetourSec = entry.ride.maxDetourSec ?? DEFAULT_MAX_DETOUR_SEC;
       const settled = detourResults[i];
+      const onRoutePolyline =
+        entry.match.pickupDetourKm <= 1.5 && entry.match.dropDetourKm <= 1.5;
 
       let detourSec: number;
       let detourMinutes: number;
-      if (settled.status === 'fulfilled') {
+      if (settled.status === 'fulfilled' && settled.value.provider !== 'estimate') {
         detourSec = Math.max(0, Math.round(settled.value.detourSec));
         detourMinutes = Math.round(detourSec / 60);
       } else {
-        // Fallback to geometric detour estimate if routing call failed
+        // Fallback to geometric polyline detour when routing API is unreachable or returns estimate
+        detourSec = Math.max(0, entry.match.estimatedDetourMin * 60);
+        detourMinutes = entry.match.estimatedDetourMin;
+      }
+
+      // If pickup & drop sit directly on the driver's saved route polyline, never drop due to
+      // alternate-route timing mismatch between saved polyline and default routing baseline.
+      if (onRoutePolyline && detourSec > maxDetourSec) {
         detourSec = Math.max(0, entry.match.estimatedDetourMin * 60);
         detourMinutes = entry.match.estimatedDetourMin;
       }

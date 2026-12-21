@@ -63,6 +63,8 @@ export default function HomeExploreScreen() {
     passengers,
     setOrigin,
     setDestination,
+    setOriginPoint,
+    setDestinationPoint,
     setVehicleMode,
   } = useSearch();
 
@@ -160,6 +162,8 @@ export default function HomeExploreScreen() {
   };
 
   const handleSelectPopularRoute = (route: PopularRouteSummary) => {
+    setOriginPoint(null);
+    setDestinationPoint(null);
     setOrigin(route.originCity);
     setDestination(route.destinationCity);
     setVehicleMode('all');

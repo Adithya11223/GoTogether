@@ -153,6 +153,7 @@ export default function PublishStep2Screen() {
         estimatedArrivalTime: arrivalTime,
         estimatedDistanceKm: activeRoute.distanceKm,
         estimatedDurationMin: activeRoute.durationMin,
+        totalDurationSec: Math.round(activeRoute.durationMin * 60),
         pricePerSeat: price,
         currency: 'INR',
         totalSeats: isBike ? 1 : seats,
