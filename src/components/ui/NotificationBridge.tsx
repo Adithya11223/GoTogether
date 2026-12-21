@@ -5,11 +5,17 @@ import { Platform } from 'react-native';
 
 import { useActiveCall } from '@/providers/ActiveCallProvider';
 import { useAuth } from '@/providers/AuthProvider';
-import { answerCallSession, declineCallSession, markCallRinging } from '@/services/calls';
+import {
+  answerCallSession,
+  declineCallSession,
+  getCallSession,
+  markCallRinging,
+} from '@/services/calls';
 import { shouldShowNotification, subscribeToNotifications } from '@/services/notifications';
 import {
   CALL_ACTION_ANSWER,
   CALL_ACTION_DECLINE,
+  dismissCallNotification,
   isExpoGoAndroid,
   ONGOING_CALL_ACTION_END,
   ONGOING_CALL_ACTION_RETURN,
@@ -27,8 +33,10 @@ import {
  */
 export function NotificationBridge() {
   const { user, profile } = useAuth();
-  const { endActiveCall } = useActiveCall();
+  const { activeCallId, session, endActiveCall } = useActiveCall();
   const endActiveCallRef = useRef(endActiveCall);
+  const activeCallIdRef = useRef<string | null>(activeCallId);
+  const activeStatusRef = useRef<string | null>(session?.status ?? null);
   const uid = user?.uid ?? null;
   const appSettingsRef = useRef(profile?.appSettings);
   const seenIdsRef = useRef<Set<string>>(new Set());
@@ -37,6 +45,11 @@ export function NotificationBridge() {
   useEffect(() => {
     endActiveCallRef.current = endActiveCall;
   }, [endActiveCall]);
+
+  useEffect(() => {
+    activeCallIdRef.current = activeCallId;
+    activeStatusRef.current = session?.status ?? null;
+  }, [activeCallId, session?.status]);
 
   useEffect(() => {
     appSettingsRef.current = profile?.appSettings;
@@ -82,6 +95,15 @@ export function NotificationBridge() {
 
       if (response.actionIdentifier === CALL_ACTION_ANSWER && callId) {
         await Notifications.dismissNotificationAsync(reqId).catch(() => {});
+        await dismissCallNotification(callId).catch(() => {});
+        const existing = await getCallSession(callId).catch(() => null);
+        if (existing && existing.status !== 'ringing') {
+          router.push({
+            pathname: '/voice-call',
+            params: { callId, resume: '1' },
+          });
+          return;
+        }
         await answerCallSession(callId).catch(() => {});
         router.push({
           pathname: '/voice-call',
@@ -90,6 +112,18 @@ export function NotificationBridge() {
             callId,
             role: 'callee',
           },
+        });
+        return;
+      }
+
+      if (data?.targetRoute === '/voice-call' && callId) {
+        await Notifications.dismissNotificationAsync(reqId).catch(() => {});
+        await dismissCallNotification(callId).catch(() => {});
+        // Always resume from Firestore state when tapping a call notification body
+        // so accepted calls keep their real elapsed timer instead of resetting to 00:01.
+        router.push({
+          pathname: '/voice-call',
+          params: { callId, resume: '1' },
         });
         return;
       }
@@ -111,11 +145,22 @@ export function NotificationBridge() {
 
     const recvSub = Notifications.addNotificationReceivedListener((notification) => {
       const data = notification.request.content.data as {
+        callId?: string;
         targetParams?: { callId?: string };
       };
-      if (data?.targetParams?.callId) {
-        markCallRinging(data.targetParams.callId).catch(() => {});
+      const incomingId = data?.targetParams?.callId || data?.callId;
+      if (!incomingId) return;
+      // Suppress duplicate incoming banner if this call is already answered or closed!
+      if (
+        activeCallIdRef.current === incomingId &&
+        activeStatusRef.current &&
+        activeStatusRef.current !== 'ringing'
+      ) {
+        Notifications.dismissNotificationAsync(notification.request.identifier).catch(() => {});
+        dismissCallNotification(incomingId).catch(() => {});
+        return;
       }
+      markCallRinging(incomingId).catch(() => {});
     });
 
     const sub = Notifications.addNotificationResponseReceivedListener((response) => {

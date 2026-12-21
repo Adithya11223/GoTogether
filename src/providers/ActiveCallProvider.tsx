@@ -8,7 +8,7 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { Platform, Vibration } from 'react-native';
+import { AppState, Platform, Vibration } from 'react-native';
 
 import { useAuth } from '@/providers/AuthProvider';
 import {
@@ -129,6 +129,8 @@ interface ActiveCallContextValue {
   micReady: boolean | null;
   /** True whenever a call is calling, ringing, or connected (keeps popup & notification active) */
   isCallLive: boolean;
+  /** True while restoring an active call after reopening the app */
+  isReattaching: boolean;
   /** True when the active call has reached ended/declined/missed/busy */
   isCallClosed: boolean;
   startOutgoingCall: (params: StartOutgoingCallParams) => void;
@@ -170,6 +172,7 @@ const ActiveCallContext = createContext<ActiveCallContextValue>({
   errorMsg: null,
   micReady: null,
   isCallLive: false,
+  isReattaching: false,
   isCallClosed: false,
   startOutgoingCall: () => {},
   openIncomingCall: () => {},
@@ -225,6 +228,7 @@ export function ActiveCallProvider({ children }: { children: React.ReactNode }) 
   const [seconds, setSeconds] = useState(0);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [micReady, setMicReady] = useState<boolean | null>(null);
+  const [isReattaching, setIsReattaching] = useState(false);
 
   const voiceEngineRef = useRef<VoiceEngineController | null>(null);
   const startingCallRef = useRef(false);
@@ -410,34 +414,90 @@ export function ActiveCallProvider({ children }: { children: React.ReactNode }) 
       if (activeCallId === params.callId) return;
 
       stopNativeVibration();
-      teardownEngine();
-      setSession(null);
-      setActiveCallId(params.callId);
-      setActiveRole('callee');
-      setPeerIdState(params.peerId);
-      setPeerNameState(params.peerName || 'GoTogether Member');
-      setPeerPrivateId(params.peerPrivateId || null);
-      setRouteLabelState(params.routeLabel);
-      setVehicleType(params.vehicleType === 'bike' ? 'bike' : 'car');
-      setMergedSecondaryId(null);
-      setMergedSecondarySession(null);
-      setIsMuted(false);
-      setIsSpeaker(Platform.OS === 'android');
-      setIsLocalHold(false);
-      setSeconds(0);
       setErrorMsg(null);
-      setAudioStatus('idle');
-      setAudioDetail('');
-      setParticipantCount(1);
+      setIsReattaching(true);
+      dismissCallNotification(params.callId).catch(() => {});
+
+      // Inspect Firestore first so tapping an older/stale incoming notification
+      // NEVER cuts an active call or resets its elapsed timer back to 00:01!
+      getCallSession(params.callId)
+        .then((docData) => {
+          if (docData && docData.status === 'accepted') {
+            const role: 'caller' | 'callee' =
+              uid && docData.callerId === uid ? 'caller' : 'callee';
+            setActiveCallId(docData.id);
+            setActiveRole(role);
+            setPeerIdState(role === 'callee' ? docData.callerId : docData.calleeId);
+            setPeerNameState(role === 'callee' ? docData.callerName : docData.calleeName);
+            setPeerPrivateId(
+              (role === 'callee' ? docData.callerPrivateId : docData.calleePrivateId) || null
+            );
+            setRouteLabelState(docData.routeLabel);
+            setVehicleType(docData.vehicleType === 'bike' ? 'bike' : 'car');
+            setIsLocalHold(Boolean(uid && docData.heldBy?.includes(uid)));
+            setSeconds(computeElapsedSeconds(docData.answeredAt, 0));
+            setSession(docData);
+            return;
+          }
+
+          if (docData && isClosedCallStatus(docData.status)) {
+            teardownEngine();
+            dismissOngoingCallNotification().catch(() => {});
+            setActiveCallId(docData.id);
+            setPeerIdState(params.peerId || docData.callerId);
+            setPeerNameState(params.peerName || docData.callerName);
+            setPeerPrivateId(params.peerPrivateId || docData.callerPrivateId || null);
+            setRouteLabelState(params.routeLabel || docData.routeLabel);
+            setVehicleType(docData.vehicleType === 'bike' ? 'bike' : 'car');
+            setSession(docData);
+            return;
+          }
+
+          teardownEngine();
+          setSession(null);
+          setActiveCallId(params.callId);
+          setActiveRole('callee');
+          setPeerIdState(params.peerId || docData?.callerId);
+          setPeerNameState(params.peerName || docData?.callerName || 'GoTogether Member');
+          setPeerPrivateId(params.peerPrivateId || docData?.callerPrivateId || null);
+          setRouteLabelState(params.routeLabel || docData?.routeLabel);
+          setVehicleType(
+            (params.vehicleType || docData?.vehicleType) === 'bike' ? 'bike' : 'car'
+          );
+          setMergedSecondaryId(null);
+          setMergedSecondarySession(null);
+          setIsMuted(false);
+          setIsSpeaker(Platform.OS === 'android');
+          setIsLocalHold(false);
+          setSeconds(0);
+          setAudioStatus('idle');
+          setAudioDetail('');
+          setParticipantCount(1);
+        })
+        .catch(() => {
+          setActiveCallId(params.callId);
+          setActiveRole('callee');
+          setPeerIdState(params.peerId);
+          setPeerNameState(params.peerName || 'GoTogether Member');
+          setPeerPrivateId(params.peerPrivateId || null);
+          setRouteLabelState(params.routeLabel);
+          setVehicleType(params.vehicleType === 'bike' ? 'bike' : 'car');
+        })
+        .finally(() => {
+          setIsReattaching(false);
+        });
     },
-    [activeCallId, teardownEngine]
+    [activeCallId, teardownEngine, uid]
   );
 
   // Re-attaches cleanly to an active call when user taps "Return" on the Android notification
   // bar after the Activity was destroyed (e.g. swiped away from Recents) — zero blank screen!
   const reattachCall = useCallback(
     async (callId: string) => {
-      if (!callId || activeCallId === callId || !uid) return;
+      if (!callId || !uid) return;
+      if (activeCallId === callId && sessionRef.current) return;
+      setIsReattaching(true);
+      dismissCallNotification(callId).catch(() => {});
       try {
         const docData = await getCallSession(callId);
         if (!docData) return;
@@ -460,6 +520,8 @@ export function ActiveCallProvider({ children }: { children: React.ReactNode }) 
         setSession(docData);
       } catch {
         // Non-fatal
+      } finally {
+        setIsReattaching(false);
       }
     },
     [activeCallId, uid]
@@ -518,6 +580,9 @@ export function ActiveCallProvider({ children }: { children: React.ReactNode }) 
         });
         return;
       }
+      if (next?.status === 'accepted' && next.answeredAt) {
+        setSeconds(computeElapsedSeconds(next.answeredAt, 0));
+      }
       setSession(next);
     });
     return unsub;
@@ -563,11 +628,31 @@ export function ActiveCallProvider({ children }: { children: React.ReactNode }) 
   }, [isCallee, activeCallId, session?.status, session?.calleeRingingAt]);
 
   // Dismiss any incoming ringing notification once accepted/declined/ended
+  // (re-checks once after 1.5s to clear any slightly delayed FCM push banner).
   useEffect(() => {
-    if (activeCallId && session?.status && session.status !== 'ringing') {
+    if (!activeCallId || !session?.status || session.status === 'ringing') return;
+    dismissCallNotification(activeCallId).catch(() => {});
+    const retry = setTimeout(() => {
       dismissCallNotification(activeCallId).catch(() => {});
-    }
+    }, 1500);
+    return () => clearTimeout(retry);
   }, [activeCallId, session?.status]);
+
+  // Re-sync elapsed call timer & clear stray incoming notification when returning from background
+  useEffect(() => {
+    if (Platform.OS === 'web') return;
+    const sub = AppState.addEventListener('change', (nextState) => {
+      if (nextState !== 'active') return;
+      const s = sessionRef.current;
+      if (s?.id && s.status !== 'ringing') {
+        dismissCallNotification(s.id).catch(() => {});
+      }
+      if (s?.status === 'accepted' && s.answeredAt) {
+        setSeconds(computeElapsedSeconds(s.answeredAt, 0));
+      }
+    });
+    return () => sub.remove();
+  }, []);
 
   // Fetch peer's real GoTogether Private ID (GT-XXXXXX)
   useEffect(() => {
@@ -1109,6 +1194,7 @@ export function ActiveCallProvider({ children }: { children: React.ReactNode }) 
         errorMsg,
         micReady,
         isCallLive,
+        isReattaching,
         isCallClosed,
         startOutgoingCall,
         openIncomingCall,

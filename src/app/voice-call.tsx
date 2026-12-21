@@ -8,6 +8,7 @@ import {
   type HeldCallSummary,
 } from '@/components/ui/CallScreenLayout';
 import { formatCallTimer, useActiveCall } from '@/providers/ActiveCallProvider';
+import { useAuth } from '@/providers/AuthProvider';
 import { safeBack } from '@/utils/navigation';
 
 function formatCallId(uid?: string): string {
@@ -42,11 +43,15 @@ export default function VoiceCallScreen() {
     vehicleType?: string;
     resume?: string;
   }>();
+  const { user } = useAuth();
+  const uid = user?.uid ?? null;
   const call = useActiveCall();
 
   // Start outgoing, attach incoming, OR reattach seamlessly after Activity recreation!
+  // Includes `uid` so cold-start taps on the notification retry once Auth finishes hydrating.
   useEffect(() => {
     if (resume === '1' && paramCallId) {
+      if (!uid) return;
       call.reattachCall(paramCallId).catch(() => {});
       return;
     }
@@ -70,19 +75,22 @@ export default function VoiceCallScreen() {
         vehicleType: paramVehicleType === 'bike' ? 'bike' : 'car',
       });
     }
-    // Intentionally attach once per route entry; NEVER disconnect on unmount!
+    // Intentionally attach once per route entry / auth hydration; NEVER disconnect on unmount!
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [paramCallId, paramRole, paramPeerId, resume]);
+  }, [paramCallId, paramRole, paramPeerId, resume, uid]);
 
   const { session, activeRole, heldCall, waitingCall } = call;
   const isCallee = activeRole === 'callee';
   const isMerged = Boolean(session?.mergedIntoRoom && session?.participants?.length);
   const timerLabel = formatCallTimer(call.seconds);
+  const isRestoringCall = Boolean(resume === '1' && !session && !call.errorMsg);
 
   const statusLabel = call.errorMsg
     ? call.errorMsg
-    : !session
-      ? 'Calling...'
+    : isRestoringCall || call.isReattaching
+      ? 'Reconnecting call...'
+      : !session
+        ? 'Calling...'
       : session.status === 'ringing'
         ? isCallee
           ? 'Incoming voice call...'
@@ -175,8 +183,12 @@ export default function VoiceCallScreen() {
   return (
     <CallScreenLayout
       peerId={call.peerId}
-      peerName={call.peerName}
-      peerPrivateId={call.peerPrivateId || formatCallId(call.peerId)}
+      peerName={isRestoringCall && !call.peerId ? 'Active Call' : call.peerName}
+      peerPrivateId={
+        isRestoringCall && !call.peerId
+          ? null
+          : call.peerPrivateId || formatCallId(call.peerId)
+      }
       statusText={statusLabel}
       statusTone={statusTone}
       routeLabel={call.routeLabel}

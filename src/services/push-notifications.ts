@@ -275,9 +275,13 @@ export async function dismissCallNotification(callId: string): Promise<void> {
     const presented = await Notifications.getPresentedNotificationsAsync();
     const matches = presented.filter((item) => {
       const data = item.request.content.data as
-        | { targetParams?: { callId?: string } }
+        | { callId?: string; targetParams?: { callId?: string } }
         | undefined;
-      return data?.targetParams?.callId === callId;
+      return (
+        data?.targetParams?.callId === callId ||
+        data?.callId === callId ||
+        item.request.identifier.includes(callId)
+      );
     });
     await Promise.allSettled(
       matches.map((m) => Notifications.dismissNotificationAsync(m.request.identifier))
