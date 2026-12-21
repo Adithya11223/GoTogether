@@ -2,46 +2,46 @@
 @import "nativewind/theme";
 
 @theme {
-  /* Vibrant GoTogether Brand Palette (Flipkart-inspired Royal Blue + Golden Amber) */
-  --color-primary: #2874F0;
+  /* GoTogether Studio Palette (Neutral Surfaces + Icon Coral-Red #FA4E53 / #E03A3F) */
+  --color-primary: #E03A3F;
   --color-on-primary: #FFFFFF;
-  --color-primary-container: #E0ECFF;
-  --color-on-primary-container: #0B2E6B;
+  --color-primary-container: #FDF0F0;
+  --color-on-primary-container: #7A181B;
   --color-mint-highlight: #16A34A;
 
-  --color-amber-bike: #FF9F00;
-  --color-on-amber-bike: #2B1800;
-  --color-amber-container: #FFF3D1;
-  --color-on-amber-container: #4D2A00;
+  --color-amber-bike: #C27803;
+  --color-on-amber-bike: #FFFFFF;
+  --color-amber-container: #FBF4E6;
+  --color-on-amber-container: #5C3800;
 
   /* Surfaces & Text */
-  --color-surface: #F1F5FF;
-  --color-on-surface: #0F172A;
+  --color-surface: #F6F6F7;
+  --color-on-surface: #111113;
   --color-surface-card: #FFFFFF;
-  --color-on-surface-card: #0F172A;
-  --color-surface-muted: #E6ECF7;
-  --color-on-surface-muted: #26324A;
-  --color-on-surface-variant: #44536E;
+  --color-on-surface-card: #111113;
+  --color-surface-muted: #EFEFF2;
+  --color-on-surface-muted: #2C2C32;
+  --color-on-surface-variant: #63636B;
 
   /* Outlines */
-  --color-outline: #B8C6DF;
-  --color-outline-variant: #D6E0F0;
+  --color-outline: #D1D1D6;
+  --color-outline-variant: #E6E6EA;
 
   /* Semantic Status */
-  --color-success: #059669;
+  --color-success: #15803D;
   --color-on-success: #FFFFFF;
-  --color-success-container: #D1FAE5;
-  --color-on-success-container: #064E3B;
+  --color-success-container: #ECFDF3;
+  --color-on-success-container: #14532D;
 
-  --color-warning: #D97706;
+  --color-warning: #B45309;
   --color-on-warning: #FFFFFF;
-  --color-warning-container: #FFF3D1;
-  --color-on-warning-container: #4D2A00;
+  --color-warning-container: #FEF7EA;
+  --color-on-warning-container: #683504;
 
-  --color-error: #DC2626;
+  --color-error: #C62828;
   --color-on-error: #FFFFFF;
-  --color-error-container: #FEE2E2;
-  --color-on-error-container: #7F1D1D;
+  --color-error-container: #FDECEC;
+  --color-on-error-container: #6F1212;
 
   /* Typography */
   --font-headline: "PlusJakartaSans_700Bold", sans-serif;

@@ -61,9 +61,9 @@ export default function LandingScreen() {
       />
       <LinearGradient
         colors={[
-          'rgba(244, 248, 251, 0.78)',
-          'rgba(244, 248, 251, 0.88)',
-          'rgba(244, 248, 251, 0.96)',
+          'rgba(246, 246, 247, 0.80)',
+          'rgba(246, 246, 247, 0.90)',
+          'rgba(246, 246, 247, 0.97)',
         ]}
         style={StyleSheet.absoluteFill}
       />

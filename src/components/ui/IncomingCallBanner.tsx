@@ -175,7 +175,7 @@ export function IncomingCallBanner() {
       statusBarTranslucent
       onRequestClose={handleDecline}>
       <LinearGradient
-        colors={['#071129', '#0D224D', '#060E21']}
+        colors={['#0A0A0C', '#16161A', '#070709']}
         start={{ x: 0.2, y: 0 }}
         end={{ x: 0.8, y: 1 }}
         style={[
@@ -188,7 +188,7 @@ export function IncomingCallBanner() {
         {/* Top encrypted label */}
         <View style={styles.topSection}>
           <View style={styles.privacyPill}>
-            <MaterialIcons name="lock" size={13} color="#7EB3FF" />
+            <MaterialIcons name="lock" size={13} color="#D4D4D8" />
             <Text style={styles.privacyText}>Private ID Call · No phone number shared</Text>
           </View>
           <BrandText tone="dark" style={styles.appTag}>GoTogether Voice Call</BrandText>
@@ -292,14 +292,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 7,
     borderRadius: Radius.full,
-    backgroundColor: 'rgba(77, 148, 255, 0.14)',
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
     borderWidth: 1,
-    borderColor: 'rgba(77, 148, 255, 0.28)',
+    borderColor: 'rgba(255, 255, 255, 0.14)',
   },
   privacyText: {
     fontFamily: FontFamily.semiBold,
     fontSize: 12,
-    color: '#DCEBFF',
+    color: '#E4E4E7',
   },
   appTag: {
     fontFamily: FontFamily.semiBold,
@@ -323,16 +323,16 @@ const styles = StyleSheet.create({
     width: 132,
     height: 132,
     borderRadius: 66,
-    borderWidth: 2,
-    borderColor: '#4D94FF',
-    backgroundColor: 'rgba(77, 148, 255, 0.18)',
+    borderWidth: 1.5,
+    borderColor: 'rgba(250, 78, 83, 0.7)',
+    backgroundColor: 'rgba(250, 78, 83, 0.12)',
   },
   avatarHalo: {
     padding: 4,
     borderRadius: 68,
-    backgroundColor: 'rgba(77, 148, 255, 0.22)',
-    borderWidth: 2,
-    borderColor: 'rgba(126, 179, 255, 0.5)',
+    backgroundColor: 'rgba(255, 255, 255, 0.08)',
+    borderWidth: 1.5,
+    borderColor: 'rgba(255, 255, 255, 0.24)',
   },
   callerName: {
     fontFamily: FontFamily.bold,
@@ -345,7 +345,7 @@ const styles = StyleSheet.create({
   callingStatus: {
     fontFamily: FontFamily.semiBold,
     fontSize: 16,
-    color: '#7EB3FF',
+    color: '#A1A1AA',
     marginBottom: 14,
   },
   routePill: {
