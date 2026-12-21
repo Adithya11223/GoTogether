@@ -1323,12 +1323,18 @@ export async function runThreeStageRideMatching(
       const entry = stage2[i];
       const maxDetourSec = entry.ride.maxDetourSec ?? DEFAULT_MAX_DETOUR_SEC;
       const settled = detourResults[i];
-      const onRoutePolyline =
-        entry.match.pickupDetourKm <= 1.5 && entry.match.dropDetourKm <= 1.5;
+      const closelyOnRoute =
+        entry.match.pickupDetourKm <= 2.5 && entry.match.dropDetourKm <= 2.5;
+      const extremeDetourCapSec = Math.max(maxDetourSec * 2, 2400);
 
       let detourSec: number;
       let detourMinutes: number;
-      if (settled.status === 'fulfilled' && settled.value.provider !== 'estimate') {
+      if (closelyOnRoute) {
+        // Points directly along the driver's saved route polyline need almost zero detour;
+        // avoid letting OSRM's alternate-road timing baseline distort or drop corridor matches.
+        detourSec = Math.max(0, entry.match.estimatedDetourMin * 60);
+        detourMinutes = entry.match.estimatedDetourMin;
+      } else if (settled.status === 'fulfilled' && settled.value.provider !== 'estimate') {
         detourSec = Math.max(0, Math.round(settled.value.detourSec));
         detourMinutes = Math.round(detourSec / 60);
       } else {
@@ -1337,14 +1343,10 @@ export async function runThreeStageRideMatching(
         detourMinutes = entry.match.estimatedDetourMin;
       }
 
-      // If pickup & drop sit directly on the driver's saved route polyline, never drop due to
-      // alternate-route timing mismatch between saved polyline and default routing baseline.
-      if (onRoutePolyline && detourSec > maxDetourSec) {
-        detourSec = Math.max(0, entry.match.estimatedDetourMin * 60);
-        detourMinutes = entry.match.estimatedDetourMin;
-      }
-
-      if (detourSec > maxDetourSec) continue;
+      // Stage 1 already confirmed both pickup & drop sit inside the route corridor in forward
+      // order (A -> F -> H -> Z). Keep detour as a ranking signal instead of silently hiding
+      // valid intermediate-town matches due to minor town-center entry time.
+      if (detourSec > extremeDetourCapSec) continue;
 
       const kmForPrice = Math.max(
         MIN_RIDE_DISTANCE_KM,
@@ -1369,7 +1371,7 @@ export async function runThreeStageRideMatching(
     for (const entry of stage2) {
       const maxDetourSec = entry.ride.maxDetourSec ?? DEFAULT_MAX_DETOUR_SEC;
       const detourSec = Math.max(0, entry.match.estimatedDetourMin * 60);
-      if (detourSec > maxDetourSec) continue;
+      if (detourSec > Math.max(maxDetourSec * 2, 2400)) continue;
 
       const kmForPrice = Math.max(
         MIN_RIDE_DISTANCE_KM,
