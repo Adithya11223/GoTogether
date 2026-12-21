@@ -319,14 +319,74 @@ service cloud.firestore {
     match /notifications/{notificationId} {
       allow read: if isSignedIn() && resource.data.userId == request.auth.uid;
       allow create: if isSignedIn() &&
+        request.resource.data.keys().hasOnly([
+          'id',
+          'userId',
+          'category',
+          'type',
+          'title',
+          'body',
+          'targetRoute',
+          'targetParams',
+          'isRead',
+          'createdAt'
+        ]) &&
+        request.resource.data.id == notificationId &&
         request.resource.data.userId is string &&
         request.resource.data.userId.size() > 0 &&
         request.resource.data.category in ['trips', 'chat', 'reviews', 'alerts'] &&
+        request.resource.data.type in [
+          'incoming_call',
+          'chat_message',
+          'review_received',
+          'ride_completed',
+          'booking_confirmed',
+          'booking_requested',
+          'booking_rejected',
+          'booking_cancelled',
+          'otp_verified',
+          'ride_cancelled'
+        ] &&
         request.resource.data.title is string &&
+        request.resource.data.title.size() > 0 &&
         request.resource.data.title.size() <= 160 &&
         request.resource.data.body is string &&
+        request.resource.data.body.size() > 0 &&
         request.resource.data.body.size() <= 400 &&
-        request.resource.data.isRead == false;
+        request.resource.data.isRead == false &&
+        request.resource.data.createdAt is int &&
+        (
+          !('targetRoute' in request.resource.data) ||
+          request.resource.data.targetRoute in [
+            '/direct-messaging',
+            '/voice-call',
+            '/(tabs)/profile',
+            '/(tabs)/trips',
+            '/manage-published-ride',
+            '/booked-ride-details',
+            '/notifications'
+          ]
+        ) &&
+        (
+          request.resource.data.type != 'chat_message' ||
+          (
+            'targetParams' in request.resource.data &&
+            'conversationId' in request.resource.data.targetParams &&
+            exists(/databases/$(database)/documents/conversations/$(request.resource.data.targetParams.conversationId)) &&
+            request.auth.uid in get(/databases/$(database)/documents/conversations/$(request.resource.data.targetParams.conversationId)).data.participantIds &&
+            request.resource.data.userId in get(/databases/$(database)/documents/conversations/$(request.resource.data.targetParams.conversationId)).data.participantIds
+          )
+        ) &&
+        (
+          request.resource.data.type != 'incoming_call' ||
+          (
+            'targetParams' in request.resource.data &&
+            'callId' in request.resource.data.targetParams &&
+            exists(/databases/$(database)/documents/calls/$(request.resource.data.targetParams.callId)) &&
+            get(/databases/$(database)/documents/calls/$(request.resource.data.targetParams.callId)).data.callerId == request.auth.uid &&
+            get(/databases/$(database)/documents/calls/$(request.resource.data.targetParams.callId)).data.calleeId == request.resource.data.userId
+          )
+        );
       allow update: if isSignedIn() &&
         resource.data.userId == request.auth.uid &&
         request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isRead', 'readAt']);
@@ -340,7 +400,9 @@ service cloud.firestore {
       allow read: if isSignedIn() && resource.data.userId == request.auth.uid;
       allow create: if isSignedIn() &&
         request.resource.data.userId == request.auth.uid &&
-        request.resource.data.status == 'open';
+        request.resource.data.status == 'open' &&
+        (!('latitude' in request.resource.data) || (request.resource.data.latitude is number && request.resource.data.latitude >= -90 && request.resource.data.latitude <= 90)) &&
+        (!('longitude' in request.resource.data) || (request.resource.data.longitude is number && request.resource.data.longitude >= -180 && request.resource.data.longitude <= 180));
       allow update, delete: if false;
     }
 
@@ -352,6 +414,9 @@ service cloud.firestore {
       allow create: if isSignedIn() &&
         request.resource.data.userId == request.auth.uid &&
         request.resource.data.docType in ['government_id', 'driver_license'] &&
+        request.resource.data.documentURL is string &&
+        request.resource.data.documentURL.size() > 0 &&
+        request.resource.data.documentURL.size() <= 1000 &&
         request.resource.data.status == 'pending';
       allow update, delete: if false;
     }
@@ -364,6 +429,10 @@ service cloud.firestore {
       allow create: if isSignedIn() &&
         request.resource.data.reporterId == request.auth.uid &&
         request.resource.data.reportedUserId != request.auth.uid &&
+        request.resource.data.reason is string &&
+        request.resource.data.reason.size() >= 3 &&
+        request.resource.data.reason.size() <= 120 &&
+        (!('details' in request.resource.data) || (request.resource.data.details is string && request.resource.data.details.size() <= 500)) &&
         request.resource.data.status == 'open';
       allow update, delete: if false;
     }
