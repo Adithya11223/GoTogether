@@ -90,12 +90,15 @@ function buildLocationPoint(input: {
 
 async function searchPlacesWithPhoton(
   query: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  bias?: { latitude: number; longitude: number }
 ): Promise<LocationPoint[]> {
-  // India center bias for fast, accurate Indian intercity & local search
+  // Bias around user's real GPS position when available, otherwise India center
+  const lat = bias ? bias.latitude : 20.5937;
+  const lon = bias ? bias.longitude : 78.9629;
   const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(
     query
-  )}&lat=20.5937&lon=78.9629&limit=6&lang=en`;
+  )}&lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}&limit=8&lang=en`;
 
   const response = await fetch(url, {
     signal,
@@ -120,8 +123,8 @@ async function searchPlacesWithPhoton(
 
       const [longitude, latitude] = coords;
       const city = props.city || props.town || props.village || props.county || props.name || '';
-      const name = props.name || city;
-      const addressParts = [props.district, props.street, city, props.state, props.country]
+      const name = props.name || props.street || city;
+      const addressParts = [props.street, props.district, city, props.state, props.country]
         .filter((part): part is string => Boolean(part))
         .filter((part, index, arr) => arr.indexOf(part) === index);
 
@@ -132,6 +135,60 @@ async function searchPlacesWithPhoton(
         latitude,
         longitude,
         placeId: props.osm_id ? `osm:${props.osm_type ?? 'N'}${props.osm_id}` : undefined,
+      });
+    })
+    .filter((item): item is LocationPoint => item !== null);
+}
+
+async function searchPlacesWithNominatim(
+  query: string,
+  signal?: AbortSignal
+): Promise<LocationPoint[]> {
+  const url = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(
+    query
+  )}&format=json&addressdetails=1&countrycodes=in&limit=6&accept-language=en`;
+  const response = await fetch(url, {
+    signal,
+    headers: {
+      Accept: 'application/json',
+      'User-Agent': 'GoTogetherApp/1.0 (mobile)',
+    },
+  });
+  if (!response.ok) return [];
+  const rows = (await response.json()) as {
+    place_id?: number;
+    lat?: string;
+    lon?: string;
+    name?: string;
+    display_name?: string;
+    address?: {
+      city?: string;
+      town?: string;
+      village?: string;
+      suburb?: string;
+      county?: string;
+      state_district?: string;
+      state?: string;
+      road?: string;
+    };
+  }[];
+
+  return rows
+    .map((r): LocationPoint | null => {
+      const latitude = Number(r.lat);
+      const longitude = Number(r.lon);
+      if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
+      const addr = r.address ?? {};
+      const city =
+        addr.city || addr.town || addr.village || addr.county || addr.state_district || '';
+      const name = r.name || addr.suburb || addr.road || city || 'Selected Place';
+      return buildLocationPoint({
+        name,
+        city: city || name,
+        address: r.display_name || name,
+        latitude,
+        longitude,
+        placeId: r.place_id ? `nom:${r.place_id}` : undefined,
       });
     })
     .filter((item): item is LocationPoint => item !== null);
@@ -214,30 +271,42 @@ async function searchPlacesWithGoogle(
 }
 
 /**
- * Accurate place autocomplete with exact coordinates.
- * Uses Google Places API (New) if EXPO_PUBLIC_GOOGLE_MAPS_API_KEY is configured,
- * otherwise uses 100% free Photon (OpenStreetMap) with India bias.
+ * Accurate place autocomplete with exact coordinates, optional live GPS bias,
+ * and automatic Nominatim fallback for precise Indian streets/landmarks/PIN codes.
  */
 export async function searchPlaces(
   rawQuery: string,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  bias?: { latitude: number; longitude: number }
 ): Promise<LocationPoint[]> {
   const query = rawQuery.trim();
   if (query.length < 2) return [];
 
-  const cacheKey = `${activeLocationProvider}:${query.toLowerCase()}`;
+  const biasKey = bias ? `${bias.latitude.toFixed(1)},${bias.longitude.toFixed(1)}` : 'in';
+  const cacheKey = `${activeLocationProvider}:${biasKey}:${query.toLowerCase()}`;
   const cached = placeCache.get(cacheKey);
   if (cached) return cached;
 
-  let results: LocationPoint[];
+  let results: LocationPoint[] = [];
   if (isGoogleMapsConfigured) {
     try {
       results = await searchPlacesWithGoogle(query, signal);
     } catch {
-      results = await searchPlacesWithPhoton(query, signal);
+      results = await searchPlacesWithPhoton(query, signal, bias);
     }
   } else {
-    results = await searchPlacesWithPhoton(query, signal);
+    results = await searchPlacesWithPhoton(query, signal, bias);
+    if (results.length < 2) {
+      const extra = await searchPlacesWithNominatim(query, signal).catch(() => []);
+      const seen = new Set(results.map((r) => `${r.latitude.toFixed(3)},${r.longitude.toFixed(3)}`));
+      for (const item of extra) {
+        const key = `${item.latitude.toFixed(3)},${item.longitude.toFixed(3)}`;
+        if (!seen.has(key)) {
+          seen.add(key);
+          results.push(item);
+        }
+      }
+    }
   }
 
   placeCache.set(cacheKey, results);
@@ -356,8 +425,43 @@ export interface RouteAlternative extends RouteResult {
   tag: string;
 }
 
+interface OsrmRouteRow {
+  distance?: number;
+  duration?: number;
+  geometry?: string;
+  legs?: {
+    summary?: string;
+    steps?: { name?: string; ref?: string; distance?: number }[];
+  }[];
+}
+
+function extractViaSummary(route: OsrmRouteRow, fallback: string): string {
+  const roadTotals = new Map<string, number>();
+  for (const leg of route.legs ?? []) {
+    for (const step of leg.steps ?? []) {
+      const ref = (step.ref || '').split(';')[0].trim();
+      const name = (step.name || '').trim();
+      const label = ref && name && !name.includes(ref) ? `${ref} (${name})` : ref || name;
+      if (!label || label.length < 2) continue;
+      roadTotals.set(label, (roadTotals.get(label) ?? 0) + (step.distance ?? 0));
+    }
+  }
+  const topRoads = Array.from(roadTotals.entries())
+    .sort((a, b) => b[1] - a[1])
+    .map(([name]) => name)
+    .slice(0, 2);
+  if (topRoads.length > 0) {
+    return topRoads.join(' · ');
+  }
+  const legSummary = route.legs?.map((l) => l.summary?.trim()).filter(Boolean).join(' · ');
+  return legSummary || fallback;
+}
+
 /**
- * Fetches up to 3 real driving route alternatives via free OSRM (or single route from Google).
+ * Fetches up to 4 real distinct driving route alternatives between origin & destination,
+ * enriched with real highway/road `via` names extracted from turn steps.
+ * If the router only returns 1 path on a longer trip (>12 km), also probes left/right
+ * road corridors so drivers can compare all practical routes.
  */
 export async function computeAlternativeRoutes(
   origin: LocationPoint,
@@ -369,33 +473,106 @@ export async function computeAlternativeRoutes(
   }
 
   try {
-    const url = `${ROUTING_API_URL}/route/v1/driving/${origin.longitude},${origin.latitude};${destination.longitude},${destination.latitude}?overview=full&geometries=polyline&alternatives=true`;
-    const response = await fetch(url, {
+    const baseUrl = `${ROUTING_API_URL}/route/v1/driving/${origin.longitude},${origin.latitude};${destination.longitude},${destination.latitude}?overview=full&geometries=polyline&alternatives=3&steps=true`;
+    const response = await fetch(baseUrl, {
       headers: {
         Accept: 'application/json',
         'User-Agent': 'GoTogetherApp/1.0 (mobile)',
       },
     });
     if (!response.ok) throw new Error('Unable to load route options right now.');
-    const data = (await response.json()) as {
-      routes?: { distance?: number; duration?: number; geometry?: string; legs?: { summary?: string }[] }[];
-    };
-    const list = (data.routes ?? []).slice(0, 3);
-    if (list.length === 0) throw new Error('No routes');
+    const data = (await response.json()) as { routes?: OsrmRouteRow[] };
+    const collected: OsrmRouteRow[] = [...(data.routes ?? [])];
 
-    const tags = ['Fastest', 'Alternative', 'Option 3'];
-    return list.map((route, idx) => ({
-      id: `route-${idx}`,
-      label: route.legs?.[0]?.summary?.trim() || (idx === 0 ? 'Primary Highway' : `Route Option ${idx + 1}`),
-      tag: tags[idx] || `Option ${idx + 1}`,
-      distanceKm: Number(((route.distance ?? 0) / 1000).toFixed(1)),
-      durationMin: Math.max(1, Math.round((route.duration ?? 0) / 60)),
-      polyline: route.geometry || '',
-      provider: 'osrm' as const,
-    }));
+    const crowKm = distanceBetweenKm(origin, destination);
+    if (collected.length < 2 && crowKm >= 12) {
+      const dLat = destination.latitude - origin.latitude;
+      const dLng = destination.longitude - origin.longitude;
+      const len = Math.hypot(dLat, dLng) || 1;
+      const offsetDeg = Math.min(0.28, Math.max(0.06, len * 0.22));
+      const perpLat = (-dLng / len) * offsetDeg;
+      const perpLng = (dLat / len) * offsetDeg;
+      const midLat = (origin.latitude + destination.latitude) / 2;
+      const midLng = (origin.longitude + destination.longitude) / 2;
+
+      const probes = [
+        { lat: midLat + perpLat, lng: midLng + perpLng },
+        { lat: midLat - perpLat, lng: midLng - perpLng },
+      ];
+      const probeResults = await Promise.all(
+        probes.map(async (wp) => {
+          try {
+            const pUrl = `${ROUTING_API_URL}/route/v1/driving/${origin.longitude},${origin.latitude};${wp.lng.toFixed(5)},${wp.lat.toFixed(5)};${destination.longitude},${destination.latitude}?overview=full&geometries=polyline&steps=true`;
+            const pRes = await fetch(pUrl, {
+              headers: { Accept: 'application/json', 'User-Agent': 'GoTogetherApp/1.0 (mobile)' },
+            });
+            if (!pRes.ok) return null;
+            const pData = (await pRes.json()) as { routes?: OsrmRouteRow[] };
+            return pData.routes?.[0] ?? null;
+          } catch {
+            return null;
+          }
+        })
+      );
+      const primaryDist = collected[0]?.distance ?? crowKm * 1000;
+      for (const candidate of probeResults) {
+        if (!candidate?.distance || !candidate.geometry) continue;
+        if (candidate.distance > primaryDist * 1.45) continue;
+        collected.push(candidate);
+      }
+    }
+
+    if (collected.length === 0) throw new Error('No routes');
+
+    const seen = new Set<string>();
+    const unique: {
+      distanceKm: number;
+      durationMin: number;
+      polyline: string;
+      label: string;
+    }[] = [];
+
+    for (let i = 0; i < collected.length; i++) {
+      const r = collected[i];
+      const distanceKm = Number(((r.distance ?? 0) / 1000).toFixed(1));
+      const durationMin = Math.max(1, Math.round((r.duration ?? 0) / 60));
+      const label = extractViaSummary(
+        r,
+        i === 0 ? 'Primary Highway' : `Route Option ${i + 1}`
+      );
+      const sig = `${Math.round(distanceKm)}:${label.toLowerCase()}`;
+      if (seen.has(sig)) continue;
+      seen.add(sig);
+      unique.push({
+        distanceKm,
+        durationMin,
+        polyline: r.geometry || '',
+        label,
+      });
+    }
+
+    unique.sort((a, b) => a.durationMin - b.durationMin || a.distanceKm - b.distanceKm);
+    const top = unique.slice(0, 4);
+    const minDist = Math.min(...top.map((r) => r.distanceKm));
+
+    return top.map((route, idx) => {
+      let tag = idx === 0 ? 'Fastest' : `Via Alt ${idx}`;
+      if (idx > 0 && route.distanceKm === minDist && route.distanceKm < top[0].distanceKm) {
+        tag = 'Shortest';
+      }
+      return {
+        id: `route-${idx}`,
+        label: route.label,
+        tag,
+        distanceKm: route.distanceKm,
+        durationMin: route.durationMin,
+        polyline: route.polyline,
+        provider: 'osrm' as const,
+      };
+    });
   } catch {
     const fallback = await computeDrivingRoute(origin, destination);
-    return [{ ...fallback, id: 'route-0', label: 'Estimated Route', tag: 'Direct' }];
+    return [{ ...fallback, id: 'route-0', label: 'Direct Route', tag: 'Fastest' }];
   }
 }
 

@@ -5,6 +5,8 @@ import React, { useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   Image,
+  Linking,
+  Modal,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -53,6 +55,7 @@ export default function RideDetailsScreen() {
   const [isLoading, setIsLoading] = useState(Boolean(rideId));
   const [loadError, setLoadError] = useState<unknown>(null);
   const [retryTick, setRetryTick] = useState(0);
+  const [showFullRouteMap, setShowFullRouteMap] = useState(false);
 
   useEffect(() => {
     if (!rideId) {
@@ -208,8 +211,12 @@ export default function RideDetailsScreen() {
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}>
-        {/* Mini Live OpenStreetMap Preview */}
-        <View style={[styles.mapCard, Shadow.card]}>
+        {/* Mini Live Route Preview — Tap to open full interactive map */}
+        <Pressable
+          onPress={() => setShowFullRouteMap(true)}
+          accessibilityRole="button"
+          accessibilityLabel="Open full route map"
+          style={[styles.mapCard, Shadow.card]}>
           <RouteMapView
             origin={ride.origin}
             destination={ride.destination}
@@ -220,6 +227,7 @@ export default function RideDetailsScreen() {
                       id: 'ride-route',
                       polyline: ride.routePolyline,
                       color: isBike ? Palette.amberBike : Palette.primary,
+                      label: ride.routeSummary || '',
                     },
                   ]
                 : []
@@ -227,7 +235,67 @@ export default function RideDetailsScreen() {
             activeRouteId="ride-route"
             interactive={false}
           />
-        </View>
+          <View
+            style={{
+              position: 'absolute',
+              bottom: 10,
+              left: 10,
+              right: 10,
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 8,
+            }}>
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 6,
+                backgroundColor: Palette.surfaceCard,
+                paddingHorizontal: 10,
+                paddingVertical: 6,
+                borderRadius: Radius.full,
+                borderWidth: 1,
+                borderColor: Palette.outlineVariant,
+                maxWidth: '64%',
+              }}>
+              <MaterialIcons
+                name="alt-route"
+                size={14}
+                color={isBike ? Palette.amberBike : Palette.primary}
+              />
+              <Text
+                numberOfLines={1}
+                style={{
+                  fontFamily: FontFamily.semiBold,
+                  fontSize: 11,
+                  color: Palette.onSurface,
+                }}>
+                {ride.routeSummary ? `Via ${ride.routeSummary}` : 'Pooled Highway Route'}
+              </Text>
+            </View>
+            <View
+              style={{
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 4,
+                backgroundColor: Palette.primary,
+                paddingHorizontal: 11,
+                paddingVertical: 6,
+                borderRadius: Radius.full,
+              }}>
+              <MaterialIcons name="open-in-full" size={13} color={Palette.onPrimary} />
+              <Text
+                style={{
+                  fontFamily: FontFamily.semiBold,
+                  fontSize: 11,
+                  color: Palette.onPrimary,
+                }}>
+                View Path
+              </Text>
+            </View>
+          </View>
+        </Pressable>
 
         {/* Route Timeline Card */}
         <View style={[styles.card, Shadow.card]}>
@@ -282,6 +350,49 @@ export default function RideDetailsScreen() {
               </View>
             </View>
           </View>
+
+          <Pressable
+            onPress={() => setShowFullRouteMap(true)}
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 8,
+              backgroundColor: Palette.surfaceMuted,
+              borderRadius: Radius.md,
+              borderWidth: 1,
+              borderColor: Palette.outlineVariant,
+              paddingHorizontal: Spacing.md,
+              paddingVertical: Spacing.sm + 2,
+            }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 }}>
+              <MaterialIcons
+                name="route"
+                size={18}
+                color={isBike ? Palette.amberBike : Palette.primary}
+              />
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text
+                  style={{
+                    fontFamily: FontFamily.semiBold,
+                    fontSize: 13,
+                    color: Palette.onSurface,
+                  }}
+                  numberOfLines={1}>
+                  {ride.routeSummary ? `Via ${ride.routeSummary}` : 'Pooled Route Path'}
+                </Text>
+                <Text
+                  style={{
+                    fontFamily: FontFamily.regular,
+                    fontSize: 11,
+                    color: Palette.onSurfaceVariant,
+                  }}>
+                  Tap to inspect exact road path on map
+                </Text>
+              </View>
+            </View>
+            <MaterialIcons name="map" size={18} color={Palette.primary} />
+          </Pressable>
 
           {ride.notes ? (
             <View style={styles.noteBox}>
@@ -525,6 +636,83 @@ export default function RideDetailsScreen() {
           style={styles.ctaBtn}
         />
       </View>
+
+      {/* Interactive Full-Screen Pooled Route Map Modal */}
+      <Modal
+        visible={showFullRouteMap}
+        animationType="slide"
+        onRequestClose={() => setShowFullRouteMap(false)}>
+        <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
+          <ScreenHeader
+            title="Pooled Route Path"
+            subtitle={
+              ride.routeSummary
+                ? `Via ${ride.routeSummary}`
+                : `${ride.origin.city} → ${ride.destination.city}`
+            }
+            onBack={() => setShowFullRouteMap(false)}
+          />
+          <View style={{ flex: 1 }}>
+            <RouteMapView
+              origin={ride.origin}
+              destination={ride.destination}
+              routes={
+                ride.routePolyline
+                  ? [
+                      {
+                        id: 'full-ride-route',
+                        polyline: ride.routePolyline,
+                        color: isBike ? Palette.amberBike : Palette.primary,
+                        label: ride.routeSummary || '',
+                      },
+                    ]
+                  : []
+              }
+              activeRouteId="full-ride-route"
+              interactive
+            />
+          </View>
+          <View
+            style={{
+              paddingHorizontal: Spacing.pageX,
+              paddingTop: Spacing.md,
+              paddingBottom: Spacing.lg,
+              gap: Spacing.sm,
+              backgroundColor: Palette.surfaceCard,
+              borderTopWidth: 1,
+              borderTopColor: Palette.outlineVariant,
+            }}>
+            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text
+                  style={{ fontFamily: FontFamily.bold, fontSize: 15, color: Palette.onSurface }}
+                  numberOfLines={1}>
+                  {ride.origin.name || ride.origin.city} → {ride.destination.name || ride.destination.city}
+                </Text>
+                <Text
+                  style={{ fontFamily: FontFamily.regular, fontSize: 12, color: Palette.onSurfaceVariant }}
+                  numberOfLines={1}>
+                  {ride.routeSummary ? `Via ${ride.routeSummary} • ` : ''}
+                  {ride.estimatedDistanceKm ? `${Math.round(ride.estimatedDistanceKm)} km` : ''}
+                  {ride.estimatedDurationMin ? ` • ${formatDuration(ride.estimatedDurationMin)}` : ''}
+                </Text>
+              </View>
+            </View>
+            <PrimaryButton
+              label="Open Directions in Google Maps"
+              onPress={() => {
+                const dirUrl = `https://www.google.com/maps/dir/?api=1&origin=${ride.origin.latitude.toFixed(
+                  6
+                )},${ride.origin.longitude.toFixed(6)}&destination=${ride.destination.latitude.toFixed(
+                  6
+                )},${ride.destination.longitude.toFixed(6)}&travelmode=driving`;
+                Linking.openURL(dirUrl).catch(() => {});
+              }}
+              leftIcon={<MaterialIcons name="directions" size={18} color={Palette.onPrimary} />}
+            />
+          </View>
+        </SafeAreaView>
+      </Modal>
     </SafeAreaView>
   );
 }

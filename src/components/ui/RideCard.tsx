@@ -181,6 +181,37 @@ export function RideCard({
         </View>
       </View>
 
+      {ride.routeSummary ? (
+        <View
+          style={{
+            flexDirection: 'row',
+            alignItems: 'center',
+            gap: 6,
+            paddingHorizontal: Spacing.sm,
+            paddingVertical: 5,
+            borderRadius: Radius.full,
+            backgroundColor: Palette.surfaceMuted,
+            alignSelf: 'flex-start',
+            maxWidth: '100%',
+          }}>
+          <MaterialIcons
+            name="alt-route"
+            size={13}
+            color={isBike ? Palette.amberBike : Palette.primary}
+          />
+          <Text
+            style={{
+              fontFamily: FontFamily.semiBold,
+              fontSize: 11,
+              color: Palette.onSurfaceVariant,
+              flexShrink: 1,
+            }}
+            numberOfLines={1}>
+            Via {ride.routeSummary} • Tap to view map
+          </Text>
+        </View>
+      ) : null}
+
       {/* Driver Footer */}
       <View style={styles.footer}>
         <View style={styles.driverRow}>

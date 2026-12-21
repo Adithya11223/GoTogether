@@ -68,10 +68,31 @@ export default function SelectOriginScreen() {
   const [isSearching, setIsSearching] = useState(false);
   const [searchError, setSearchError] = useState<string | null>(null);
   const [isLocating, setIsLocating] = useState(false);
-  const [gpsSubtitle, setGpsSubtitle] = useState('Detect your exact location via GPS');
+  const [gpsSubtitle, setGpsSubtitle] = useState('Detect your exact GPS location');
   const [gpsSelected, setGpsSelected] = useState(false);
+  const [gpsBias, setGpsBias] = useState<{ latitude: number; longitude: number } | undefined>(
+    undefined
+  );
 
-  // Debounced live autocomplete via free Photon (OpenStreetMap) or Google Places if key is set
+  // Quietly grab last known GPS position (if already granted) to bias nearby place search
+  useEffect(() => {
+    let active = true;
+    Location.getLastKnownPositionAsync()
+      .then((pos) => {
+        if (active && pos?.coords) {
+          setGpsBias({
+            latitude: pos.coords.latitude,
+            longitude: pos.coords.longitude,
+          });
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Debounced live autocomplete biased to user's real GPS position
   useEffect(() => {
     const trimmed = query.trim();
     if (trimmed.length < 2) {
@@ -83,7 +104,7 @@ export default function SelectOriginScreen() {
       setIsSearching(true);
       setSearchError(null);
       try {
-        const results = await searchPlaces(trimmed, controller.signal);
+        const results = await searchPlaces(trimmed, controller.signal, gpsBias);
         if (!controller.signal.aborted) {
           setSuggestions(results);
         }
@@ -97,13 +118,13 @@ export default function SelectOriginScreen() {
           setIsSearching(false);
         }
       }
-    }, 320);
+    }, 300);
 
     return () => {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [query]);
+  }, [query, gpsBias]);
 
   const handleUseCurrentLocation = async () => {
     setIsLocating(true);
@@ -113,25 +134,47 @@ export default function SelectOriginScreen() {
         return;
       }
 
-      const position = await Location.getCurrentPositionAsync({
-        accuracy: Location.Accuracy.Balanced,
+      // High-accuracy GPS lock first; graceful fallback to Balanced if indoors/slow
+      let position: Location.LocationObject;
+      try {
+        position = await Location.getCurrentPositionAsync({
+          accuracy: Location.Accuracy.High,
+        });
+      } catch {
+        position = await Location.getCurrentPositionAsync({
+          accuracy: Location.Accuracy.Balanced,
+        });
+      }
+      setGpsBias({
+        latitude: position.coords.latitude,
+        longitude: position.coords.longitude,
       });
+
       const [place] = await Location.reverseGeocodeAsync({
         latitude: position.coords.latitude,
         longitude: position.coords.longitude,
       });
 
       const city = place?.city || place?.subregion || place?.region || 'Current Location';
+      const streetPart = [place?.streetNumber, place?.street].filter(Boolean).join(' ').trim();
+      const landmark = place?.name && place.name !== streetPart ? place.name : '';
+      const area = place?.district || place?.subregion || '';
+
       const name =
-        [place?.district || place?.name, place?.city]
+        [streetPart || landmark || area, city]
           .filter(Boolean)
           .filter((v, i, a) => a.indexOf(v) === i)
           .join(', ') || city;
 
-      const address = [place?.name, place?.district, place?.city, place?.region]
+      const address = [landmark, streetPart, area, city, place?.region, place?.postalCode]
         .filter(Boolean)
         .filter((v, i, a) => a.indexOf(v) === i)
         .join(', ');
+
+      const accuracyMeters =
+        typeof position.coords.accuracy === 'number'
+          ? ` (±${Math.round(position.coords.accuracy)} m)`
+          : '';
 
       const point: LocationPoint = {
         name,
@@ -144,7 +187,7 @@ export default function SelectOriginScreen() {
 
       setQuery(name);
       setSelectedPoint(point);
-      setGpsSubtitle(`GPS • ${name}`);
+      setGpsSubtitle(`Exact GPS${accuracyMeters} • ${name}`);
       setGpsSelected(true);
     } catch (error) {
       Alert.alert(

@@ -200,7 +200,7 @@ export default function PublishStep1Screen() {
         {isLoadingRoutes ? (
           <View style={[styles.infoCard, Shadow.card]}>
             <ActivityIndicator color={Palette.primary} />
-            <Text style={styles.infoText}>Finding best road routes via OpenStreetMap...</Text>
+            <Text style={styles.infoText}>Finding all possible driving routes...</Text>
           </View>
         ) : routeOptions.length > 0 ? (
           <View style={styles.optionsList}>
