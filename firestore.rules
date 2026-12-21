@@ -227,7 +227,23 @@ service cloud.firestore {
           request.resource.data.seatsBooked == 1
         ) &&
         request.resource.data.totalPrice is number &&
-        request.resource.data.totalPrice == get(/databases/$(database)/documents/rides/$(request.resource.data.rideId)).data.pricePerSeat * request.resource.data.seatsBooked &&
+        request.resource.data.totalPrice > 0 &&
+        request.resource.data.totalPrice <= get(/databases/$(database)/documents/rides/$(request.resource.data.rideId)).data.pricePerSeat * request.resource.data.seatsBooked &&
+        (
+          request.resource.data.totalPrice == get(/databases/$(database)/documents/rides/$(request.resource.data.rideId)).data.pricePerSeat * request.resource.data.seatsBooked ||
+          (
+            request.resource.data.pickupPos is number &&
+            request.resource.data.dropPos is number &&
+            request.resource.data.pickupPos >= 0 &&
+            request.resource.data.dropPos <= 1 &&
+            request.resource.data.pickupPos < request.resource.data.dropPos &&
+            (request.resource.data.dropPos - request.resource.data.pickupPos) < 0.95 &&
+            request.resource.data.totalPrice >=
+              (get(/databases/$(database)/documents/rides/$(request.resource.data.rideId)).data.pricePerSeat *
+                request.resource.data.seatsBooked *
+                (request.resource.data.dropPos - request.resource.data.pickupPos)) - (5 * request.resource.data.seatsBooked)
+          )
+        ) &&
         request.resource.data.status in ['pending', 'confirmed'];
       allow update: if isSignedIn() &&
         request.resource.data.passengerId == resource.data.passengerId &&

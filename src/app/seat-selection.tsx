@@ -17,10 +17,12 @@ import { GoTogetherLoader } from '@/components/ui/GoTogetherLoader';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { AppPalette, FontFamily, Radius, Shadow, Spacing } from '@/constants/theme';
+import { useSearch } from '@/providers/SearchProvider';
 import { useTheme } from '@/providers/ThemeProvider';
 import { getRideById, getRideCoTravellers } from '@/services/rides';
 import { CoTraveller, Ride } from '@/types/models';
 import { logError } from '@/utils/errors';
+import { matchRideToSearch } from '@/utils/ride-matching';
 
 interface SeatDef {
   id: string;
@@ -85,7 +87,8 @@ function buildCabinRows(
 export default function SeatSelectionScreen() {
   const { colors: Palette } = useTheme();
   const styles = useMemo(() => makeStyles(Palette), [Palette]);
-  const { rideId } = useLocalSearchParams<{ rideId?: string }>();
+  const { rideId, useSegment } = useLocalSearchParams<{ rideId?: string; useSegment?: string }>();
+  const { originPoint, destinationPoint } = useSearch();
   const [ride, setRide] = useState<Ride | null>(null);
   const [coTravellers, setCoTravellers] = useState<CoTraveller[]>([]);
   const [isLoading, setIsLoading] = useState(Boolean(rideId));
@@ -209,17 +212,28 @@ export default function SeatSelectionScreen() {
     );
   }
 
-  const totalCash = selectedSeats.length * ride.pricePerSeat;
+  const segmentMatch =
+    useSegment === '1' && (originPoint || destinationPoint)
+      ? matchRideToSearch(ride, originPoint ?? undefined, destinationPoint ?? undefined)
+      : null;
+  const isPartialSegment = Boolean(
+    segmentMatch && segmentMatch.matched && segmentMatch.matchType !== 'exact'
+  );
+  const unitFare = isPartialSegment && segmentMatch ? segmentMatch.suggestedFare : ride.pricePerSeat;
+  const routeSubtitle = isPartialSegment
+    ? `${originPoint?.city || ride.origin.city} → ${destinationPoint?.city || ride.destination.city}`
+    : `${ride.origin.city} → ${ride.destination.city}`;
+  const totalCash = selectedSeats.length * unitFare;
   const bookedCount = coTravellers.reduce((acc, b) => acc + b.seatsBooked, 0);
 
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
       <ScreenHeader
         title={`Select Seats${capacity >= 6 ? ` • ${capacity}-Seater` : ''}`}
-        subtitle={`${ride.origin.city} → ${ride.destination.city}`}
+        subtitle={routeSubtitle}
         rightElement={
           <View style={styles.pricePill}>
-            <Text style={styles.pricePillText}>₹{ride.pricePerSeat.toLocaleString('en-IN')}/seat</Text>
+            <Text style={styles.pricePillText}>₹{unitFare.toLocaleString('en-IN')}/seat</Text>
           </View>
         }
       />
@@ -402,6 +416,7 @@ export default function SeatSelectionScreen() {
                 rideId: ride.id,
                 seats: String(selectedSeats.length),
                 seatLabels: JSON.stringify(selectedSeats),
+                useSegment: isPartialSegment ? '1' : '0',
               },
             })
           }

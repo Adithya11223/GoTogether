@@ -218,7 +218,8 @@ export default function BookingConfirmedScreen() {
           </View>
 
           <Text style={styles.routeTitle}>
-            {ride.origin.city} → {ride.destination.city}
+            {booking.pickupPoint?.city || ride.origin.city} →{' '}
+            {booking.dropPoint?.city || ride.destination.city}
           </Text>
           <Text style={styles.subText}>
             {format(new Date(ride.departureTime), 'EEE, dd MMM • hh:mm a')}
@@ -228,7 +229,7 @@ export default function BookingConfirmedScreen() {
             <View style={styles.rowBetween}>
               <Text style={styles.subText}>Pickup point</Text>
               <Text style={styles.valBold} numberOfLines={1}>
-                {booking.pickupNote || ride.origin.name}
+                {booking.pickupNote || booking.pickupPoint?.name || ride.origin.name}
               </Text>
             </View>
             <View style={styles.rowBetween}>

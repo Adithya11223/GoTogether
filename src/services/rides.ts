@@ -30,6 +30,7 @@ import {
   computeSearchGeohashes,
   decodePolyline,
   DEFAULT_MAX_DETOUR_SEC,
+  matchRideToSearch,
   RankedRide,
   runThreeStageRideMatching,
   validatePublishRideRules,
@@ -559,8 +560,23 @@ export async function reserveRideSeats(params: {
     const nextBookedSeats = Array.from(new Set([...existingBooked, ...seatLabels]));
 
     const bookingStatus: 'confirmed' | 'pending' = ride.instantBooking ? 'confirmed' : 'pending';
-    const pickupPos = params.pickupPos ?? 0;
-    const dropPos = params.dropPos ?? 1;
+    let pickupPos = params.pickupPos ?? 0;
+    let dropPos = params.dropPos ?? 1;
+    let unitFare = ride.pricePerSeat;
+
+    // Authoritatively recompute segment fare inside transaction from driver's route polyline
+    if (params.pickupPoint || params.dropPoint) {
+      const segMatch = matchRideToSearch(
+        ride,
+        params.pickupPoint ?? undefined,
+        params.dropPoint ?? undefined
+      );
+      if (segMatch.matched && segMatch.matchType !== 'exact') {
+        pickupPos = segMatch.pickupPos;
+        dropPos = segMatch.dropPos;
+        unitFare = segMatch.suggestedFare;
+      }
+    }
 
     const booking: Booking = {
       id: bookingRef.id,
@@ -590,7 +606,7 @@ export async function reserveRideSeats(params: {
       boardingOtp: generateBoardingOtp(),
       boardingStatus: 'waiting',
       cashCollected: false,
-      totalPrice: ride.pricePerSeat * params.seatsBooked,
+      totalPrice: unitFare * params.seatsBooked,
       currency: ride.currency,
       pickupNote: params.pickupNote?.trim() || undefined,
       status: bookingStatus,

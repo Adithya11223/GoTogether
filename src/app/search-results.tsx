@@ -291,7 +291,7 @@ export default function SearchResultsScreen() {
               onPress={() =>
                 router.push({
                   pathname: '/ride-details',
-                  params: { rideId: ride.id },
+                  params: { rideId: ride.id, useSegment: hasCoordinates ? '1' : '0' },
                 })
               }
             />
@@ -311,7 +311,7 @@ export default function SearchResultsScreen() {
                   onPress: () =>
                     router.push({
                       pathname: '/ride-details',
-                      params: { rideId: peekRide.id },
+                      params: { rideId: peekRide.id, useSegment: hasCoordinates ? '1' : '0' },
                     }),
                 },
                 {
@@ -345,7 +345,11 @@ export default function SearchResultsScreen() {
                 </Text>
               </View>
               <Text style={{ fontFamily: FontFamily.bold, fontSize: 18, color: Palette.primary }}>
-                ₹{peekRide.pricePerSeat.toLocaleString('en-IN')}
+                ₹
+                {(
+                  rankedRides.find((entry) => entry.ride.id === peekRide.id)?.match.suggestedFare ??
+                  peekRide.pricePerSeat
+                ).toLocaleString('en-IN')}
               </Text>
             </View>
             <Text style={{ fontFamily: FontFamily.bold, fontSize: 15, color: Palette.onSurface }}>

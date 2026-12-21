@@ -24,11 +24,13 @@ import { RouteMapView } from '@/components/ui/RouteMapView';
 import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { AppPalette, FontFamily, Radius, Shadow, Spacing } from '@/constants/theme';
 import { useAuth } from '@/providers/AuthProvider';
+import { useSearch } from '@/providers/SearchProvider';
 import { useTheme } from '@/providers/ThemeProvider';
 import { getRideById, getRideCoTravellers } from '@/services/rides';
 import { getUserProfile, getVehicleById } from '@/services/users';
 import { CoTraveller, Ride } from '@/types/models';
 import { logError } from '@/utils/errors';
+import { matchRideToSearch } from '@/utils/ride-matching';
 
 function formatDuration(minutes?: number): string {
   if (!minutes || minutes <= 0) return 'Direct';
@@ -42,8 +44,9 @@ function formatDuration(minutes?: number): string {
 export default function RideDetailsScreen() {
   const { colors: Palette } = useTheme();
   const styles = useMemo(() => makeStyles(Palette), [Palette]);
-  const { rideId } = useLocalSearchParams<{ rideId?: string }>();
+  const { rideId, useSegment } = useLocalSearchParams<{ rideId?: string; useSegment?: string }>();
   const { user } = useAuth();
+  const { originPoint, destinationPoint } = useSearch();
 
   const [ride, setRide] = useState<Ride | null>(null);
   const [coTravellers, setCoTravellers] = useState<CoTraveller[]>([]);
@@ -160,6 +163,24 @@ export default function RideDetailsScreen() {
   );
   const firstName = ride.driverSnapshot.fullName.trim().split(/\s+/)[0] || 'driver';
 
+  const segmentMatch =
+    useSegment === '1' && (originPoint || destinationPoint)
+      ? matchRideToSearch(ride, originPoint ?? undefined, destinationPoint ?? undefined)
+      : null;
+  const isPartialSegment = Boolean(
+    segmentMatch && segmentMatch.matched && segmentMatch.matchType !== 'exact'
+  );
+  const unitFare = isPartialSegment && segmentMatch ? segmentMatch.suggestedFare : ride.pricePerSeat;
+  const segmentPickupLabel = originPoint?.name || originPoint?.city || ride.origin.name || ride.origin.city;
+  const segmentDropLabel =
+    destinationPoint?.name || destinationPoint?.city || ride.destination.name || ride.destination.city;
+  const displayDistanceKm =
+    isPartialSegment && segmentMatch?.matchedSegmentKm
+      ? Math.round(segmentMatch.matchedSegmentKm)
+      : ride.estimatedDistanceKm
+        ? Math.round(ride.estimatedDistanceKm)
+        : null;
+
   const handleBookAction = () => {
     if (!user) {
       Alert.alert('Sign in required', 'Sign in to reserve your seat and unlock boarding OTP.', [
@@ -180,12 +201,20 @@ export default function RideDetailsScreen() {
     if (isBike) {
       router.push({
         pathname: '/booking-checkout',
-        params: { rideId: ride.id, seats: '1', seatLabels: JSON.stringify(['Pillion Seat']) },
+        params: {
+          rideId: ride.id,
+          seats: '1',
+          seatLabels: JSON.stringify(['Pillion Seat']),
+          useSegment: isPartialSegment ? '1' : '0',
+        },
       });
     } else {
       router.push({
         pathname: '/seat-selection',
-        params: { rideId: ride.id },
+        params: {
+          rideId: ride.id,
+          useSegment: isPartialSegment ? '1' : '0',
+        },
       });
     }
   };
@@ -602,8 +631,9 @@ export default function RideDetailsScreen() {
           <View style={styles.flex}>
             <Text style={styles.cardTitle}>Direct Cash Settlement</Text>
             <Text style={styles.stopSub}>
-              Pay ₹{ride.pricePerSeat.toLocaleString('en-IN')} cash directly to {firstName} upon
-              completion
+              {isPartialSegment && displayDistanceKm
+                ? `Pay ₹${unitFare.toLocaleString('en-IN')} cash for ${segmentPickupLabel} → ${segmentDropLabel} (~${displayDistanceKm} km • full ride ₹${ride.pricePerSeat.toLocaleString('en-IN')})`
+                : `Pay ₹${unitFare.toLocaleString('en-IN')} cash directly to ${firstName} upon completion`}
             </Text>
           </View>
         </View>
@@ -612,8 +642,10 @@ export default function RideDetailsScreen() {
       {/* Sticky Bottom Bar */}
       <View style={styles.footer}>
         <View style={styles.priceCol}>
-          <Text style={styles.stopSub}>Cash on completion</Text>
-          <Text style={styles.priceBig}>₹{ride.pricePerSeat.toLocaleString('en-IN')}</Text>
+          <Text style={styles.stopSub}>
+            {isPartialSegment ? `Segment fare (full ₹${ride.pricePerSeat.toLocaleString('en-IN')})` : 'Cash on completion'}
+          </Text>
+          <Text style={styles.priceBig}>₹{unitFare.toLocaleString('en-IN')}</Text>
         </View>
         <PrimaryButton
           label={

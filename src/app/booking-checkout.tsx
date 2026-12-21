@@ -22,19 +22,23 @@ import { ScreenHeader } from '@/components/ui/ScreenHeader';
 import { FontFamily, AppPalette, Radius, Shadow, Spacing } from '@/constants/theme';
 import { useTheme } from '@/providers/ThemeProvider';
 import { useAuth } from '@/providers/AuthProvider';
+import { useSearch } from '@/providers/SearchProvider';
 import { getRideById, reserveRideSeats } from '@/services/rides';
 import { Ride } from '@/types/models';
+import { matchRideToSearch } from '@/utils/ride-matching';
 import { createBookingSchema, formatZodError } from '@/utils/validators';
 
 export default function BookingCheckoutScreen() {
   const { colors: Palette } = useTheme();
   const styles = useMemo(() => makeStyles(Palette), [Palette]);
-  const { rideId, seats, seatLabels: seatLabelsParam } = useLocalSearchParams<{
+  const { rideId, seats, seatLabels: seatLabelsParam, useSegment } = useLocalSearchParams<{
     rideId?: string;
     seats?: string;
     seatLabels?: string;
+    useSegment?: string;
   }>();
   const { user, profile } = useAuth();
+  const { originPoint, destinationPoint } = useSearch();
 
   const [ride, setRide] = useState<Ride | null>(null);
   const [isLoading, setIsLoading] = useState(Boolean(rideId));
@@ -95,7 +99,28 @@ export default function BookingCheckoutScreen() {
   }
 
   const isBike = ride.vehicleType === 'bike';
-  const totalCash = ride.pricePerSeat * seatsCount;
+  const segmentMatch =
+    useSegment === '1' && (originPoint || destinationPoint)
+      ? matchRideToSearch(ride, originPoint ?? undefined, destinationPoint ?? undefined)
+      : null;
+  const isPartialSegment = Boolean(
+    segmentMatch && segmentMatch.matched && segmentMatch.matchType !== 'exact'
+  );
+  const unitFare = isPartialSegment && segmentMatch ? segmentMatch.suggestedFare : ride.pricePerSeat;
+  const pickupPos = isPartialSegment && segmentMatch ? segmentMatch.pickupPos : 0;
+  const dropPos = isPartialSegment && segmentMatch ? segmentMatch.dropPos : 1;
+  const pickupPoint = isPartialSegment ? originPoint ?? undefined : undefined;
+  const dropPoint = isPartialSegment ? destinationPoint ?? undefined : undefined;
+  const tripDistanceKm =
+    isPartialSegment && segmentMatch?.matchedSegmentKm
+      ? Math.round(segmentMatch.matchedSegmentKm)
+      : ride.estimatedDistanceKm
+        ? Math.round(ride.estimatedDistanceKm)
+        : null;
+  const tripRouteLabel = isPartialSegment
+    ? `${originPoint?.city || ride.origin.city} → ${destinationPoint?.city || ride.destination.city}`
+    : `${ride.origin.city} → ${ride.destination.city}`;
+  const totalCash = unitFare * seatsCount;
   const driverName = ride.driverSnapshot.fullName;
 
   const handleConfirm = async () => {
@@ -113,8 +138,8 @@ export default function BookingCheckoutScreen() {
       vehicleType: ride.vehicleType,
       seatsBooked: seatsCount,
       seatLabels: seatLabels.length > 0 ? seatLabels : undefined,
-      pickupPos: 0,
-      dropPos: 1,
+      pickupPos,
+      dropPos,
       pickupNote: pickupNote.trim() || undefined,
     });
     if (!validation.success) {
@@ -136,6 +161,10 @@ export default function BookingCheckoutScreen() {
         seatsBooked: seatsCount,
         seatLabels,
         pickupNote,
+        pickupPos,
+        dropPos,
+        pickupPoint,
+        dropPoint,
       });
 
       router.replace({
@@ -178,13 +207,11 @@ export default function BookingCheckoutScreen() {
                     : `Car Pool • ${seatsCount} ${seatsCount === 1 ? 'Seat' : 'Seats'}`}
                 </Text>
               </View>
-              {ride.estimatedDistanceKm ? (
-                <Text style={styles.subText}>{Math.round(ride.estimatedDistanceKm)} km</Text>
+              {tripDistanceKm ? (
+                <Text style={styles.subText}>{tripDistanceKm} km</Text>
               ) : null}
             </View>
-            <Text style={styles.routeTitle}>
-              {ride.origin.city} → {ride.destination.city}
-            </Text>
+            <Text style={styles.routeTitle}>{tripRouteLabel}</Text>
             <Text style={styles.subText}>
               {format(new Date(ride.departureTime), 'EEE, dd MMM • hh:mm a')} • {driverName}
             </Text>
@@ -197,7 +224,7 @@ export default function BookingCheckoutScreen() {
           <View style={[styles.card, Shadow.card]}>
             <Text style={styles.cardTitle}>Pickup Landmark / Note</Text>
             <Text style={styles.subText}>
-              Base pickup: {ride.origin.name || ride.origin.address}
+              Base pickup: {pickupPoint?.name || pickupPoint?.address || ride.origin.name || ride.origin.address}
             </Text>
             <TextInput
               value={pickupNote}
@@ -254,10 +281,18 @@ export default function BookingCheckoutScreen() {
           <View style={[styles.card, Shadow.card]}>
             <View style={styles.rowBetween}>
               <Text style={styles.fareLabel}>
-                Ride fare ({seatsCount} × ₹{ride.pricePerSeat.toLocaleString('en-IN')})
+                Ride fare ({seatsCount} × ₹{unitFare.toLocaleString('en-IN')})
               </Text>
               <Text style={styles.fareValue}>₹{totalCash.toLocaleString('en-IN')}</Text>
             </View>
+            {isPartialSegment ? (
+              <View style={styles.rowBetween}>
+                <Text style={styles.subText}>
+                  Distance-adjusted ({tripDistanceKm} km of {Math.round(ride.estimatedDistanceKm ?? 0)} km)
+                </Text>
+                <Text style={styles.subText}>Full ₹{ride.pricePerSeat.toLocaleString('en-IN')}</Text>
+              </View>
+            ) : null}
             <View style={styles.rowBetween}>
               <Text style={styles.fareLabel}>Online platform fee</Text>
               <Text style={styles.fareZero}>₹0</Text>
