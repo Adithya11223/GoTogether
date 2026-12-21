@@ -251,7 +251,7 @@ const makeStyles = (Palette: AppPalette, isDark: boolean) => StyleSheet.create({
     gap: Spacing.md,
   },
   cardActive: {
-    backgroundColor: isDark ? '#132B29' : '#EDF7F6',
+    backgroundColor: isDark ? '#102852' : '#EBF3FF',
     borderLeftWidth: 4,
     borderLeftColor: Palette.success,
     elevation: 0,

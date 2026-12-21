@@ -175,7 +175,7 @@ export function IncomingCallBanner() {
       statusBarTranslucent
       onRequestClose={handleDecline}>
       <LinearGradient
-        colors={['#061A17', '#0A2924', '#051513']}
+        colors={['#071129', '#0D224D', '#060E21']}
         start={{ x: 0.2, y: 0 }}
         end={{ x: 0.8, y: 1 }}
         style={[
@@ -188,7 +188,7 @@ export function IncomingCallBanner() {
         {/* Top encrypted label */}
         <View style={styles.topSection}>
           <View style={styles.privacyPill}>
-            <MaterialIcons name="lock" size={13} color="#5EEAD4" />
+            <MaterialIcons name="lock" size={13} color="#7EB3FF" />
             <Text style={styles.privacyText}>Private ID Call · No phone number shared</Text>
           </View>
           <BrandText tone="dark" style={styles.appTag}>GoTogether Voice Call</BrandText>
@@ -292,14 +292,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 7,
     borderRadius: Radius.full,
-    backgroundColor: 'rgba(94, 234, 212, 0.12)',
+    backgroundColor: 'rgba(77, 148, 255, 0.14)',
     borderWidth: 1,
-    borderColor: 'rgba(94, 234, 212, 0.24)',
+    borderColor: 'rgba(77, 148, 255, 0.28)',
   },
   privacyText: {
     fontFamily: FontFamily.semiBold,
     fontSize: 12,
-    color: '#CCFBF1',
+    color: '#DCEBFF',
   },
   appTag: {
     fontFamily: FontFamily.semiBold,
@@ -324,15 +324,15 @@ const styles = StyleSheet.create({
     height: 132,
     borderRadius: 66,
     borderWidth: 2,
-    borderColor: '#2DD4BF',
-    backgroundColor: 'rgba(45, 212, 191, 0.14)',
+    borderColor: '#4D94FF',
+    backgroundColor: 'rgba(77, 148, 255, 0.18)',
   },
   avatarHalo: {
     padding: 4,
     borderRadius: 68,
-    backgroundColor: 'rgba(94, 234, 212, 0.2)',
+    backgroundColor: 'rgba(77, 148, 255, 0.22)',
     borderWidth: 2,
-    borderColor: 'rgba(94, 234, 212, 0.45)',
+    borderColor: 'rgba(126, 179, 255, 0.5)',
   },
   callerName: {
     fontFamily: FontFamily.bold,
@@ -345,7 +345,7 @@ const styles = StyleSheet.create({
   callingStatus: {
     fontFamily: FontFamily.semiBold,
     fontSize: 16,
-    color: '#5EEAD4',
+    color: '#7EB3FF',
     marginBottom: 14,
   },
   routePill: {
