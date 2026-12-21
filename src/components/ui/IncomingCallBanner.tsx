@@ -30,7 +30,7 @@ function stopNativeVibration() {
  * Shares the exact same `CallScreenLayout` as `/voice-call` so every call screen is identical.
  */
 export function IncomingCallBanner() {
-  const { user, profile } = useAuth();
+  const { user } = useAuth();
   const { isCallLive } = useActiveCall();
   const uid = user?.uid ?? null;
   const pathname = usePathname();
@@ -138,7 +138,6 @@ export function IncomingCallBanner() {
         statusText="Incoming voice call..."
         routeLabel={activeIncoming.routeLabel}
         vehicleType={activeIncoming.vehicleType === 'bike' ? 'bike' : 'car'}
-        yourPrivateId={profile?.privateId}
         pulse
         mode="incoming"
         onDecline={handleDecline}

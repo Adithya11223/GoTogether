@@ -8,7 +8,6 @@ import {
   type HeldCallSummary,
 } from '@/components/ui/CallScreenLayout';
 import { formatCallTimer, useActiveCall } from '@/providers/ActiveCallProvider';
-import { useAuth } from '@/providers/AuthProvider';
 import { safeBack } from '@/utils/navigation';
 
 function formatCallId(uid?: string): string {
@@ -43,7 +42,6 @@ export default function VoiceCallScreen() {
     vehicleType?: string;
     resume?: string;
   }>();
-  const { user, profile } = useAuth();
   const call = useActiveCall();
 
   // Start outgoing, attach incoming, OR reattach seamlessly after Activity recreation!
@@ -93,16 +91,16 @@ export default function VoiceCallScreen() {
             : 'Calling...'
         : session.status === 'accepted'
           ? call.isLocalHold
-            ? `On Hold • ${timerLabel}`
+            ? `On Hold · ${timerLabel}`
             : call.isRemoteHold
               ? `${call.peerName.split(/\s+/)[0]} put you on hold`
               : isMerged
-                ? `${timerLabel} • ${Math.max(call.participantCount, session.participants?.length ?? 2)} people`
-                : `${timerLabel} • Connected`
+                ? `${timerLabel} · ${Math.max(call.participantCount, session.participants?.length ?? 2)} on call`
+                : timerLabel
           : session.status === 'declined'
             ? 'Call declined'
             : session.status === 'busy'
-              ? 'User busy on another call'
+              ? 'User busy'
               : session.status === 'missed'
                 ? 'No answer'
                 : 'Call ended';
@@ -115,23 +113,28 @@ export default function VoiceCallScreen() {
         ? 'live'
         : 'default';
 
-  const audioStatusTone: CallAudioTone = call.effectiveHold
-    ? 'idle'
-    : call.audioStatus === 'peer_joined' || call.audioStatus === 'connected'
-      ? 'live'
-      : call.audioStatus === 'error'
-        ? 'error'
-        : 'idle';
+  const detailLower = (call.audioDetail || '').toLowerCase();
+  const isReconnectingOrWeak =
+    detailLower.includes('reconnect') || detailLower.includes('weak');
 
-  const audioStatusText =
-    session?.status === 'accepted'
-      ? call.effectiveHold
-        ? 'Call on hold • Mic & speaker paused'
-        : call.audioDetail ||
-          (Platform.OS === 'web' && call.micReady === false
-            ? 'Microphone blocked in browser — allow Mic to enable voice.'
-            : 'Connecting voice audio...')
-      : null;
+  let noticeText: string | null = null;
+  let noticeTone: CallAudioTone = 'idle';
+
+  if (session?.status === 'accepted' && !call.effectiveHold) {
+    if (call.audioStatus === 'error' && call.audioDetail) {
+      noticeText = call.audioDetail;
+      noticeTone = 'error';
+    } else if (Platform.OS === 'web' && call.micReady === false) {
+      noticeText = 'Allow microphone access to speak';
+      noticeTone = 'error';
+    } else if (call.audioStatus === 'dev_build_needed' && call.audioDetail) {
+      noticeText = call.audioDetail;
+      noticeTone = 'idle';
+    } else if (isReconnectingOrWeak && call.audioDetail) {
+      noticeText = call.audioDetail;
+      noticeTone = 'live';
+    }
+  }
 
   const showCalleeAnswer = isCallee && session?.status === 'ringing';
   const layoutMode = showCalleeAnswer ? 'incoming' : call.isCallClosed ? 'ended' : 'active';
@@ -179,9 +182,8 @@ export default function VoiceCallScreen() {
       routeLabel={call.routeLabel}
       vehicleType={call.vehicleType}
       pulse={shouldPulse}
-      audioStatusText={audioStatusText}
-      audioStatusTone={audioStatusTone}
-      yourPrivateId={profile?.privateId || formatCallId(user?.uid)}
+      noticeText={noticeText}
+      noticeTone={noticeTone}
       mergedParticipants={isMerged ? session?.participants ?? null : null}
       heldCall={heldSummary}
       onSwapCalls={call.swapCalls}

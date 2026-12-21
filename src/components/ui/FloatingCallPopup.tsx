@@ -1,12 +1,11 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import { usePathname } from 'expo-router';
 import React from 'react';
-import { Dimensions, Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import Animated, {
   useAnimatedStyle,
   useSharedValue,
-  withSpring,
 } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -22,6 +21,7 @@ import { formatCallTimer, useActiveCall } from '@/providers/ActiveCallProvider';
 export function FloatingCallPopup() {
   const pathname = usePathname();
   const insets = useSafeAreaInsets();
+  const { height: windowHeight } = useWindowDimensions();
   const {
     session,
     peerId,
@@ -38,28 +38,26 @@ export function FloatingCallPopup() {
     openCallScreen,
   } = useActiveCall();
 
-  const offsetX = useSharedValue(0);
   const offsetY = useSharedValue(0);
-  const startX = useSharedValue(0);
   const startY = useSharedValue(0);
+  const topOffset = Math.max(insets.top, 12) + 8;
+  const maxDragY = Math.max(
+    0,
+    windowHeight - topOffset - Math.max(insets.bottom, 12) - 86
+  );
 
+  // Vertical-only drag strictly inside horizontal & vertical safe margins
   const dragGesture = Gesture.Pan()
     .minDistance(8)
     .onStart(() => {
-      startX.value = offsetX.value;
       startY.value = offsetY.value;
     })
     .onUpdate((e) => {
-      const maxY = Math.max(200, Dimensions.get('window').height - 220);
-      offsetX.value = Math.max(-16, Math.min(16, startX.value + e.translationX));
-      offsetY.value = Math.max(0, Math.min(maxY, startY.value + e.translationY));
-    })
-    .onEnd(() => {
-      offsetX.value = withSpring(0, { damping: 18, stiffness: 200 });
+      offsetY.value = Math.max(0, Math.min(maxDragY, startY.value + e.translationY));
     });
 
   const animatedStyle = useAnimatedStyle(() => ({
-    transform: [{ translateX: offsetX.value }, { translateY: offsetY.value }],
+    transform: [{ translateY: offsetY.value }],
   }));
 
   if (!isCallLive || pathname === '/voice-call') {
@@ -100,7 +98,7 @@ export function FloatingCallPopup() {
       pointerEvents="box-none"
       style={[
         styles.wrapper,
-        { top: Math.max(insets.top, 12) + 8 },
+        { top: topOffset },
         animatedStyle,
       ]}>
       <View style={styles.pill}>
@@ -178,26 +176,29 @@ const styles = StyleSheet.create({
     position: 'absolute',
     left: 14,
     right: 14,
+    alignItems: 'center',
     zIndex: 999,
     elevation: 16,
   },
   pill: {
+    width: '100%',
+    maxWidth: 420,
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: 10,
     paddingVertical: 8,
-    paddingLeft: 10,
-    paddingRight: 10,
+    paddingHorizontal: 10,
     borderRadius: Radius.full,
     backgroundColor: 'rgba(14, 14, 18, 0.96)',
     borderWidth: 1,
-    borderColor: 'rgba(94, 234, 212, 0.35)',
+    borderColor: 'rgba(94, 234, 212, 0.28)',
     shadowColor: '#000',
     shadowOpacity: 0.45,
     shadowRadius: 14,
     shadowOffset: { width: 0, height: 6 },
     elevation: 12,
+    overflow: 'hidden',
   },
   pillPressed: {
     opacity: 0.92,
@@ -251,6 +252,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     gap: 7,
+    flexShrink: 0,
   },
   miniBtn: {
     width: 34,
