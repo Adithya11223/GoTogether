@@ -42,7 +42,7 @@ function buildPillars(Palette: AppPalette) {
 }
 
 export default function LandingScreen() {
-  const { colors: Palette } = useTheme();
+  const { colors: Palette, isDark } = useTheme();
   const styles = useMemo(() => makeStyles(Palette), [Palette]);
   const PILLARS = useMemo(() => buildPillars(Palette), [Palette]);
   const { enterGuestMode } = useAuth();
@@ -60,11 +60,19 @@ export default function LandingScreen() {
         resizeMode="cover"
       />
       <LinearGradient
-        colors={[
-          'rgba(246, 246, 247, 0.80)',
-          'rgba(246, 246, 247, 0.90)',
-          'rgba(246, 246, 247, 0.97)',
-        ]}
+        colors={
+          isDark
+            ? [
+                'rgba(11, 11, 13, 0.78)',
+                'rgba(11, 11, 13, 0.90)',
+                'rgba(11, 11, 13, 0.98)',
+              ]
+            : [
+                'rgba(247, 247, 248, 0.80)',
+                'rgba(247, 247, 248, 0.90)',
+                'rgba(247, 247, 248, 0.97)',
+              ]
+        }
         style={StyleSheet.absoluteFill}
       />
 
