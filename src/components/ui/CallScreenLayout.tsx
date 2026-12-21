@@ -183,9 +183,13 @@ export function CallScreenLayout({
             <Pressable
               onPress={onBack}
               accessibilityRole="button"
-              accessibilityLabel="Back to chat"
+              accessibilityLabel="Minimize call to popup"
               style={({ pressed }) => [styles.topCircleBtn, pressed && styles.btnPressed]}>
-              <MaterialIcons name="arrow-back" size={20} color="#E4E4E7" />
+              <MaterialIcons
+                name={mode === 'active' ? 'keyboard-arrow-down' : 'arrow-back'}
+                size={mode === 'active' ? 24 : 20}
+                color="#E4E4E7"
+              />
             </Pressable>
           ) : (
             <View style={styles.topCircleSpacer} />

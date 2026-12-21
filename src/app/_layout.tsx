@@ -16,11 +16,13 @@ import { StyleSheet, Text, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
+import { FloatingCallPopup } from '@/components/ui/FloatingCallPopup';
 import { IncomingCallBanner } from '@/components/ui/IncomingCallBanner';
 import { NotificationBridge } from '@/components/ui/NotificationBridge';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { SecondaryButton } from '@/components/ui/SecondaryButton';
 import { FontFamily, Palette, Radius, Spacing } from '@/constants/theme';
+import { ActiveCallProvider } from '@/providers/ActiveCallProvider';
 import { AuthProvider } from '@/providers/AuthProvider';
 import { PublishProvider } from '@/providers/PublishProvider';
 import { SearchProvider } from '@/providers/SearchProvider';
@@ -127,11 +129,13 @@ export default function RootLayout() {
       <SafeAreaProvider>
         <ThemeProvider>
           <AuthProvider>
-            <SearchProvider>
-              <PublishProvider>
-                <ThemedNavigationRoot />
-              </PublishProvider>
-            </SearchProvider>
+            <ActiveCallProvider>
+              <SearchProvider>
+                <PublishProvider>
+                  <ThemedNavigationRoot />
+                </PublishProvider>
+              </SearchProvider>
+            </ActiveCallProvider>
           </AuthProvider>
         </ThemeProvider>
       </SafeAreaProvider>
@@ -186,6 +190,7 @@ function ThemedNavigationRoot() {
         <Stack.Screen name="track/[token]" />
       </Stack>
       <NotificationBridge />
+      <FloatingCallPopup />
       <IncomingCallBanner />
     </>
   );

@@ -1,0 +1,862 @@
+import * as Haptics from 'expo-haptics';
+import { router } from 'expo-router';
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useRef,
+  useState,
+} from 'react';
+import { Platform, Vibration } from 'react-native';
+
+import { useAuth } from '@/providers/AuthProvider';
+import {
+  answerCallSession,
+  declineCallSession,
+  endCallSession,
+  markCallRinging,
+  mergeCallsIntoConference,
+  requestLiveKitCallToken,
+  setCallHold,
+  startCallSession,
+  subscribeToAllIncomingCalls,
+  subscribeToCallSession,
+} from '@/services/calls';
+import { ensurePermission } from '@/services/permissions';
+import {
+  dismissCallNotification,
+  dismissOngoingCallNotification,
+  showOrUpdateOngoingCallNotification,
+} from '@/services/push-notifications';
+import { getUserProfile } from '@/services/users';
+import {
+  createVoiceEngine,
+  type VoiceEngineController,
+  type VoiceEngineState,
+} from '@/services/voice-engine';
+import type { CallParticipant, CallSession, VehicleType } from '@/types/models';
+import { startIncomingRingtone, startWebRingtone } from '@/utils/ringtone';
+
+function stopNativeVibration() {
+  if (Platform.OS === 'web') return;
+  try {
+    Vibration.cancel();
+  } catch {
+    // Ignore on platforms without vibration support
+  }
+}
+
+export function formatCallTimer(totalSec: number): string {
+  const mm = String(Math.floor(totalSec / 60)).padStart(2, '0');
+  const ss = String(totalSec % 60).padStart(2, '0');
+  return `${mm}:${ss}`;
+}
+
+export interface HeldCallState {
+  call: CallSession;
+  role: 'caller' | 'callee';
+  peerName: string;
+  peerId?: string;
+  peerPrivateId?: string;
+  seconds: number;
+}
+
+export interface StartOutgoingCallParams {
+  peerId: string;
+  peerName?: string;
+  peerPrivateId?: string;
+  conversationId?: string;
+  routeLabel?: string;
+  vehicleType?: VehicleType;
+}
+
+export interface OpenIncomingCallParams {
+  callId: string;
+  peerId?: string;
+  peerName?: string;
+  peerPrivateId?: string;
+  routeLabel?: string;
+  vehicleType?: VehicleType;
+}
+
+interface ActiveCallContextValue {
+  session: CallSession | null;
+  activeCallId: string | null;
+  activeRole: 'caller' | 'callee';
+  peerName: string;
+  peerId?: string;
+  peerPrivateId: string | null;
+  routeLabel?: string;
+  vehicleType: VehicleType;
+  heldCall: HeldCallState | null;
+  waitingCall: CallSession | null;
+  audioStatus: VoiceEngineState;
+  audioDetail: string;
+  participantCount: number;
+  isMuted: boolean;
+  isSpeaker: boolean;
+  isLocalHold: boolean;
+  isRemoteHold: boolean;
+  effectiveHold: boolean;
+  seconds: number;
+  errorMsg: string | null;
+  micReady: boolean | null;
+  /** True whenever a call is calling, ringing, or connected (keeps popup & notification active) */
+  isCallLive: boolean;
+  /** True when the active call has reached ended/declined/missed/busy */
+  isCallClosed: boolean;
+  startOutgoingCall: (params: StartOutgoingCallParams) => void;
+  openIncomingCall: (params: OpenIncomingCallParams) => void;
+  toggleMute: () => void;
+  toggleSpeaker: () => void;
+  toggleHold: () => Promise<void>;
+  acceptActiveCall: () => Promise<void>;
+  declineActiveCall: () => Promise<void>;
+  endActiveCall: () => Promise<boolean>; // returns true if call was resumed from hold
+  declineWaitingCall: () => Promise<void>;
+  holdAndAcceptWaiting: () => Promise<void>;
+  endAndAcceptWaiting: () => Promise<void>;
+  swapCalls: () => Promise<void>;
+  mergeCalls: () => Promise<void>;
+  openCallScreen: () => void;
+  clearClosedCall: () => void;
+}
+
+const ActiveCallContext = createContext<ActiveCallContextValue>({
+  session: null,
+  activeCallId: null,
+  activeRole: 'caller',
+  peerName: 'GoTogether Member',
+  peerPrivateId: null,
+  vehicleType: 'car',
+  heldCall: null,
+  waitingCall: null,
+  audioStatus: 'idle',
+  audioDetail: '',
+  participantCount: 1,
+  isMuted: false,
+  isSpeaker: Platform.OS === 'android',
+  isLocalHold: false,
+  isRemoteHold: false,
+  effectiveHold: false,
+  seconds: 0,
+  errorMsg: null,
+  micReady: null,
+  isCallLive: false,
+  isCallClosed: false,
+  startOutgoingCall: () => {},
+  openIncomingCall: () => {},
+  toggleMute: () => {},
+  toggleSpeaker: () => {},
+  toggleHold: async () => {},
+  acceptActiveCall: async () => {},
+  declineActiveCall: async () => {},
+  endActiveCall: async () => false,
+  declineWaitingCall: async () => {},
+  holdAndAcceptWaiting: async () => {},
+  endAndAcceptWaiting: async () => {},
+  swapCalls: async () => {},
+  mergeCalls: async () => {},
+  openCallScreen: () => {},
+  clearClosedCall: () => {},
+});
+
+/**
+ * Global voice-call manager mounted at RootLayout.
+ * Keeps LiveKit audio, call state, timer, hold/merge, and the persistent mobile
+ * notification bar ALIVE even when the user navigates across screens or switches apps.
+ */
+export function ActiveCallProvider({ children }: { children: React.ReactNode }) {
+  const { user, profile } = useAuth();
+  const uid = user?.uid ?? null;
+
+  const [session, setSession] = useState<CallSession | null>(null);
+  const [activeCallId, setActiveCallId] = useState<string | null>(null);
+  const [activeRole, setActiveRole] = useState<'caller' | 'callee'>('caller');
+  const [peerNameState, setPeerNameState] = useState<string>('GoTogether Member');
+  const [peerIdState, setPeerIdState] = useState<string | undefined>(undefined);
+  const [peerPrivateId, setPeerPrivateId] = useState<string | null>(null);
+  const [routeLabelState, setRouteLabelState] = useState<string | undefined>(undefined);
+  const [vehicleType, setVehicleType] = useState<VehicleType>('car');
+
+  const [heldCall, setHeldCall] = useState<HeldCallState | null>(null);
+  const [waitingCall, setWaitingCall] = useState<CallSession | null>(null);
+
+  const [audioStatus, setAudioStatus] = useState<VoiceEngineState>('idle');
+  const [audioDetail, setAudioDetail] = useState<string>('');
+  const [participantCount, setParticipantCount] = useState(1);
+  const [isMuted, setIsMuted] = useState(false);
+  const [isSpeaker, setIsSpeaker] = useState(Platform.OS === 'android');
+  const [isLocalHold, setIsLocalHold] = useState(false);
+  const [seconds, setSeconds] = useState(0);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [micReady, setMicReady] = useState<boolean | null>(null);
+
+  const voiceEngineRef = useRef<VoiceEngineController | null>(null);
+  const startingCallRef = useRef(false);
+
+  const isCallee = activeRole === 'callee';
+  const currentPeerId =
+    peerIdState || (isCallee ? session?.callerId : session?.calleeId) || undefined;
+  const peerName =
+    peerNameState ||
+    (isCallee ? session?.callerName : session?.calleeName) ||
+    'GoTogether Member';
+  const routeLabel = routeLabelState || session?.routeLabel;
+
+  const targetRoomName = session?.mergedIntoRoom || session?.roomName || null;
+  const isRemoteHold = Boolean(
+    session?.heldBy && uid && session.heldBy.some((id) => id !== uid)
+  );
+  const effectiveHold = isLocalHold || isRemoteHold;
+
+  const isCallClosed = Boolean(
+    session &&
+      (session.status === 'ended' ||
+        session.status === 'declined' ||
+        session.status === 'missed' ||
+        session.status === 'busy')
+  );
+  const isCallLive = Boolean(activeCallId && !isCallClosed);
+
+  const teardownEngine = useCallback(() => {
+    const engine = voiceEngineRef.current;
+    voiceEngineRef.current = null;
+    if (engine) {
+      engine.disconnect().catch(() => {});
+    }
+  }, []);
+
+  const clearClosedCall = useCallback(() => {
+    stopNativeVibration();
+    teardownEngine();
+    dismissOngoingCallNotification().catch(() => {});
+    setSession(null);
+    setActiveCallId(null);
+    setHeldCall(null);
+    setWaitingCall(null);
+    setAudioStatus('idle');
+    setAudioDetail('');
+    setParticipantCount(1);
+    setIsMuted(false);
+    setIsLocalHold(false);
+    setSeconds(0);
+    setErrorMsg(null);
+    startingCallRef.current = false;
+  }, [teardownEngine]);
+
+  const startOutgoingCall = useCallback(
+    (params: StartOutgoingCallParams) => {
+      if (!user || !params.peerId) return;
+      // Already running an outgoing call to this exact peer — just re-attach without cutting!
+      if (
+        isCallLive &&
+        !isCallee &&
+        (peerIdState === params.peerId || session?.calleeId === params.peerId)
+      ) {
+        return;
+      }
+      if (startingCallRef.current) return;
+      startingCallRef.current = true;
+
+      stopNativeVibration();
+      teardownEngine();
+      setSession(null);
+      setActiveCallId(null);
+      setActiveRole('caller');
+      setPeerIdState(params.peerId);
+      setPeerNameState(params.peerName || 'GoTogether Member');
+      setPeerPrivateId(params.peerPrivateId || null);
+      setRouteLabelState(params.routeLabel);
+      setVehicleType(params.vehicleType === 'bike' ? 'bike' : 'car');
+      setIsMuted(false);
+      setIsSpeaker(Platform.OS === 'android');
+      setIsLocalHold(false);
+      setSeconds(0);
+      setErrorMsg(null);
+      setAudioStatus('idle');
+      setAudioDetail('');
+      setParticipantCount(1);
+
+      startCallSession({
+        callerId: user.uid,
+        callerName: profile?.fullName || user.displayName || 'GoTogether Member',
+        callerPrivateId: profile?.privateId,
+        calleeId: params.peerId,
+        calleeName: params.peerName || 'GoTogether Member',
+        conversationId: params.conversationId,
+        routeLabel: params.routeLabel,
+        vehicleType: params.vehicleType === 'bike' ? 'bike' : 'car',
+      })
+        .then((created) => {
+          setSession(created);
+          setActiveCallId(created.id);
+        })
+        .catch((err) => {
+          setErrorMsg(err instanceof Error ? err.message : 'Unable to start call.');
+        })
+        .finally(() => {
+          startingCallRef.current = false;
+        });
+    },
+    [user, profile, isCallLive, isCallee, peerIdState, session?.calleeId, teardownEngine]
+  );
+
+  const openIncomingCall = useCallback(
+    (params: OpenIncomingCallParams) => {
+      if (!params.callId) return;
+      // Already attached to this exact call — never disrupt audio!
+      if (activeCallId === params.callId) return;
+
+      stopNativeVibration();
+      teardownEngine();
+      setSession(null);
+      setActiveCallId(params.callId);
+      setActiveRole('callee');
+      setPeerIdState(params.peerId);
+      setPeerNameState(params.peerName || 'GoTogether Member');
+      setPeerPrivateId(params.peerPrivateId || null);
+      setRouteLabelState(params.routeLabel);
+      setVehicleType(params.vehicleType === 'bike' ? 'bike' : 'car');
+      setIsMuted(false);
+      setIsSpeaker(Platform.OS === 'android');
+      setIsLocalHold(false);
+      setSeconds(0);
+      setErrorMsg(null);
+      setAudioStatus('idle');
+      setAudioDetail('');
+      setParticipantCount(1);
+    },
+    [activeCallId, teardownEngine]
+  );
+
+  // Clean up if user signs out
+  useEffect(() => {
+    if (!uid && activeCallId) {
+      const t = setTimeout(() => {
+        clearClosedCall();
+      }, 0);
+      return () => clearTimeout(t);
+    }
+  }, [uid, activeCallId, clearClosedCall]);
+
+  // Subscribe to real-time updates for the active call document
+  useEffect(() => {
+    if (!activeCallId) return;
+    const unsub = subscribeToCallSession(activeCallId, (next) => {
+      setSession(next);
+    });
+    return unsub;
+  }, [activeCallId]);
+
+  // Acknowledge ringing on callee side so caller switches from "Calling..." -> "Ringing..."
+  useEffect(() => {
+    if (!isCallee || !activeCallId || session?.status !== 'ringing' || session?.calleeRingingAt) {
+      return;
+    }
+    markCallRinging(activeCallId).catch(() => {});
+  }, [isCallee, activeCallId, session?.status, session?.calleeRingingAt]);
+
+  // Dismiss any incoming ringing notification once accepted/declined/ended
+  useEffect(() => {
+    if (activeCallId && session?.status && session.status !== 'ringing') {
+      dismissCallNotification(activeCallId).catch(() => {});
+    }
+  }, [activeCallId, session?.status]);
+
+  // Fetch peer's real GoTogether Private ID (GT-XXXXXX)
+  useEffect(() => {
+    if (!currentPeerId) return;
+    let active = true;
+    getUserProfile(currentPeerId)
+      .then((p) => {
+        if (active && p?.privateId) setPeerPrivateId(p.privateId);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [currentPeerId]);
+
+  // Call Waiting: listen for any OTHER incoming call while already on a live call
+  useEffect(() => {
+    if (!uid || !isCallLive) {
+      return;
+    }
+    const unsub = subscribeToAllIncomingCalls(uid, (calls) => {
+      const other = calls.find(
+        (c) => c.id !== activeCallId && c.id !== heldCall?.call.id
+      );
+      setWaitingCall(other ?? null);
+      if (other && !other.calleeRingingAt) {
+        markCallRinging(other.id).catch(() => {});
+      }
+    });
+    return () => {
+      unsub();
+      setWaitingCall(null);
+    };
+  }, [uid, isCallLive, activeCallId, heldCall?.call.id]);
+
+  // Gentle haptic pulse for call waiting
+  useEffect(() => {
+    if (!waitingCall || Platform.OS === 'web') return;
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Warning).catch(() => {});
+    const iv = setInterval(() => {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    }, 3000);
+    return () => clearInterval(iv);
+  }, [waitingCall]);
+
+  // Global LiveKit audio connection — STAYS ALIVE across screen navigation AND app switching!
+  useEffect(() => {
+    if (session?.status !== 'accepted' || !targetRoomName) return;
+    let active = true;
+    const engine = createVoiceEngine({
+      onStateChange: (state, detail) => {
+        if (!active) return;
+        setAudioStatus(state);
+        setAudioDetail(detail || '');
+      },
+      onParticipantCount: (count) => {
+        if (active) setParticipantCount(count);
+      },
+    });
+    voiceEngineRef.current = engine;
+
+    const startAudio = async () => {
+      if (Platform.OS === 'web' || Platform.OS === 'android') {
+        const ok = await ensurePermission('microphone', { silent: true });
+        if (!active) return;
+        setMicReady(ok);
+        if (Platform.OS === 'web' && !ok) {
+          setAudioStatus('error');
+          setAudioDetail('Microphone permission blocked in browser. Allow Mic and call again.');
+          return;
+        }
+        if (Platform.OS === 'android' && !ok) {
+          const nativeInfo = await import('expo-constants').then(
+            (m) => m.default.executionEnvironment !== m.ExecutionEnvironment.StoreClient
+          );
+          if (nativeInfo) {
+            setAudioStatus('error');
+            setAudioDetail('Microphone permission required for voice calls. Enable it in Settings.');
+            return;
+          }
+        }
+      }
+
+      setAudioStatus('connecting');
+      setAudioDetail(
+        session.mergedIntoRoom ? 'Joining merged call...' : 'Connecting secure voice audio...'
+      );
+      const tokRes = await requestLiveKitCallToken(targetRoomName);
+      if (!active) return;
+      if (!tokRes.data) {
+        setAudioStatus('error');
+        setAudioDetail(tokRes.error || 'Unable to connect voice audio right now. Please try again.');
+        return;
+      }
+      await engine.connect(tokRes.data.serverUrl, tokRes.data.token);
+      if (effectiveHold) {
+        await engine.setHold(true).catch(() => {});
+      }
+    };
+
+    startAudio();
+
+    return () => {
+      active = false;
+      engine.disconnect().catch(() => {});
+      if (voiceEngineRef.current === engine) {
+        voiceEngineRef.current = null;
+      }
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session?.status, targetRoomName]);
+
+  // Keep engine hold state synced
+  useEffect(() => {
+    voiceEngineRef.current?.setHold(effectiveHold).catch(() => {});
+  }, [effectiveHold]);
+
+  // Ringing ringtone + vibration while session is ringing
+  useEffect(() => {
+    if (session?.status !== 'ringing') {
+      stopNativeVibration();
+      return;
+    }
+
+    const stopTone = isCallee ? startIncomingRingtone() : startWebRingtone('outgoing');
+    let pulse: ReturnType<typeof setInterval> | null = null;
+
+    if (Platform.OS !== 'web') {
+      if (isCallee) {
+        try {
+          Vibration.vibrate([0, 750, 550], true);
+        } catch {
+          // Ignore
+        }
+      } else {
+        Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+      }
+      pulse = setInterval(() => {
+        Haptics.impactAsync(
+          isCallee ? Haptics.ImpactFeedbackStyle.Heavy : Haptics.ImpactFeedbackStyle.Light
+        ).catch(() => {});
+      }, 1800);
+    }
+
+    return () => {
+      stopTone();
+      if (pulse) clearInterval(pulse);
+      stopNativeVibration();
+    };
+  }, [session?.status, isCallee]);
+
+  // Auto-mark unanswered outgoing call as missed after 60 seconds
+  useEffect(() => {
+    if (isCallee || !activeCallId || session?.status !== 'ringing') return;
+    const timeout = setTimeout(() => {
+      endCallSession(activeCallId, 'missed').catch(() => {});
+    }, 60_000);
+    return () => clearTimeout(timeout);
+  }, [isCallee, activeCallId, session?.status]);
+
+  // Global ticking call timer (keeps running when minimized or in another app!)
+  useEffect(() => {
+    if (session?.status !== 'accepted' && !heldCall) return;
+    const timer = setInterval(() => {
+      if (session?.status === 'accepted') setSeconds((s) => s + 1);
+      setHeldCall((prev) => (prev ? { ...prev, seconds: prev.seconds + 1 } : null));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [session?.status, heldCall]);
+
+  // Persistent mobile notification bar entry while call is active/calling/ringing
+  useEffect(() => {
+    if (!isCallLive || !activeCallId) {
+      dismissOngoingCallNotification().catch(() => {});
+      return;
+    }
+
+    const isMerged = Boolean(session?.mergedIntoRoom && session?.participants?.length);
+    const title = isMerged
+      ? `Merged Call · ${Math.max(participantCount, session?.participants?.length ?? 2)} people`
+      : peerName;
+
+    const statusLine = !session
+      ? 'Calling...'
+      : session.status === 'ringing'
+        ? isCallee
+          ? 'Incoming voice call...'
+          : session.calleeRingingAt
+            ? 'Ringing...'
+            : 'Calling...'
+        : isLocalHold
+          ? `On hold · ${formatCallTimer(seconds)} · Tap to return`
+          : isRemoteHold
+            ? `Put on hold · ${formatCallTimer(seconds)} · Tap to return`
+            : `Ongoing call · ${formatCallTimer(seconds)} · Tap to return`;
+
+    // Update immediately on status change, and every 15s for connected timer
+    const shouldFire =
+      !session ||
+      session.status !== 'accepted' ||
+      seconds === 0 ||
+      seconds === 1 ||
+      seconds % 15 === 0;
+
+    if (shouldFire) {
+      showOrUpdateOngoingCallNotification({
+        callId: activeCallId,
+        title,
+        body: statusLine,
+      }).catch(() => {});
+    }
+  }, [
+    isCallLive,
+    activeCallId,
+    session,
+    peerName,
+    isCallee,
+    isLocalHold,
+    isRemoteHold,
+    participantCount,
+    seconds,
+  ]);
+
+  const toggleMute = useCallback(() => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    setIsMuted((prev) => {
+      const next = !prev;
+      voiceEngineRef.current?.setMuted(next).catch(() => {});
+      return next;
+    });
+  }, []);
+
+  const toggleSpeaker = useCallback(() => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    setIsSpeaker((prev) => {
+      const next = !prev;
+      voiceEngineRef.current?.setSpeaker(next).catch(() => {});
+      return next;
+    });
+  }, []);
+
+  const toggleHold = useCallback(async () => {
+    if (!activeCallId || !uid || session?.status !== 'accepted') return;
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+    const next = !isLocalHold;
+    setIsLocalHold(next);
+    await setCallHold(activeCallId, uid, next);
+  }, [activeCallId, uid, session?.status, isLocalHold]);
+
+  const acceptActiveCall = useCallback(async () => {
+    if (!activeCallId) return;
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+    stopNativeVibration();
+    dismissCallNotification(activeCallId).catch(() => {});
+    await answerCallSession(activeCallId).catch(() => {});
+  }, [activeCallId]);
+
+  const declineActiveCall = useCallback(async () => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+    stopNativeVibration();
+    teardownEngine();
+    dismissOngoingCallNotification().catch(() => {});
+    if (activeCallId) {
+      dismissCallNotification(activeCallId).catch(() => {});
+      await declineCallSession(activeCallId).catch(() => {});
+    }
+    setActiveCallId(null);
+    setSession(null);
+  }, [activeCallId, teardownEngine]);
+
+  const endActiveCall = useCallback(async (): Promise<boolean> => {
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+    stopNativeVibration();
+    teardownEngine();
+
+    if (activeCallId && session && session.status !== 'ended' && session.status !== 'declined') {
+      dismissCallNotification(activeCallId).catch(() => {});
+      await endCallSession(activeCallId, session.status === 'ringing' ? 'missed' : 'ended').catch(
+        () => {}
+      );
+    }
+
+    // Auto-resume held call if one is waiting
+    if (heldCall && uid) {
+      const resume = heldCall;
+      setHeldCall(null);
+      setIsLocalHold(false);
+      await setCallHold(resume.call.id, uid, false);
+      setSession(resume.call);
+      setActiveCallId(resume.call.id);
+      setActiveRole(resume.role);
+      setSeconds(resume.seconds);
+      setPeerNameState(resume.peerName);
+      setPeerIdState(resume.peerId);
+      setPeerPrivateId(resume.peerPrivateId || null);
+      setRouteLabelState(resume.call.routeLabel);
+      return true;
+    }
+
+    dismissOngoingCallNotification().catch(() => {});
+    setActiveCallId(null);
+    setSession(null);
+    setSeconds(0);
+    setIsLocalHold(false);
+    setIsMuted(false);
+    setWaitingCall(null);
+    return false;
+  }, [activeCallId, session, heldCall, uid, teardownEngine]);
+
+  const declineWaitingCall = useCallback(async () => {
+    if (!waitingCall) return;
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Light).catch(() => {});
+    const id = waitingCall.id;
+    setWaitingCall(null);
+    dismissCallNotification(id).catch(() => {});
+    await declineCallSession(id, 'busy').catch(() => {});
+  }, [waitingCall]);
+
+  const holdAndAcceptWaiting = useCallback(async () => {
+    if (!waitingCall || !session || !uid) return;
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+    const incoming = waitingCall;
+    setWaitingCall(null);
+
+    await setCallHold(session.id, uid, true);
+    setHeldCall({
+      call: session,
+      role: activeRole,
+      peerName,
+      peerId: currentPeerId,
+      peerPrivateId: peerPrivateId || undefined,
+      seconds,
+    });
+
+    dismissCallNotification(incoming.id).catch(() => {});
+    await answerCallSession(incoming.id).catch(() => {});
+    setIsLocalHold(false);
+    setSeconds(0);
+    setSession(incoming);
+    setActiveCallId(incoming.id);
+    setActiveRole('callee');
+    setPeerNameState(incoming.callerName);
+    setPeerIdState(incoming.callerId);
+    setPeerPrivateId(incoming.callerPrivateId || null);
+    setRouteLabelState(incoming.routeLabel);
+  }, [waitingCall, session, uid, activeRole, peerName, currentPeerId, peerPrivateId, seconds]);
+
+  const endAndAcceptWaiting = useCallback(async () => {
+    if (!waitingCall) return;
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+    const incoming = waitingCall;
+    setWaitingCall(null);
+
+    if (activeCallId) {
+      dismissCallNotification(activeCallId).catch(() => {});
+      await endCallSession(activeCallId, 'ended').catch(() => {});
+    }
+    dismissCallNotification(incoming.id).catch(() => {});
+    await answerCallSession(incoming.id).catch(() => {});
+    setIsLocalHold(false);
+    setSeconds(0);
+    setSession(incoming);
+    setActiveCallId(incoming.id);
+    setActiveRole('callee');
+    setPeerNameState(incoming.callerName);
+    setPeerIdState(incoming.callerId);
+    setPeerPrivateId(incoming.callerPrivateId || null);
+    setRouteLabelState(incoming.routeLabel);
+  }, [waitingCall, activeCallId]);
+
+  const swapCalls = useCallback(async () => {
+    if (!heldCall || !session || !uid) return;
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+    const prevActive: HeldCallState = {
+      call: session,
+      role: activeRole,
+      peerName,
+      peerId: currentPeerId,
+      peerPrivateId: peerPrivateId || undefined,
+      seconds,
+    };
+    const nextActive = heldCall;
+
+    await Promise.all([
+      setCallHold(prevActive.call.id, uid, true),
+      setCallHold(nextActive.call.id, uid, false),
+    ]);
+
+    setHeldCall(prevActive);
+    setIsLocalHold(false);
+    setSeconds(nextActive.seconds);
+    setSession(nextActive.call);
+    setActiveCallId(nextActive.call.id);
+    setActiveRole(nextActive.role);
+    setPeerNameState(nextActive.peerName);
+    setPeerIdState(nextActive.peerId);
+    setPeerPrivateId(nextActive.peerPrivateId || null);
+    setRouteLabelState(nextActive.call.routeLabel);
+  }, [heldCall, session, uid, activeRole, peerName, currentPeerId, peerPrivateId, seconds]);
+
+  const mergeCalls = useCallback(async () => {
+    if (!heldCall || !session || !uid) return;
+    Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
+
+    const participantsMap = new Map<string, CallParticipant>();
+    participantsMap.set(uid, {
+      uid,
+      name: profile?.fullName || user?.displayName || 'You',
+      privateId: profile?.privateId,
+    });
+    if (currentPeerId) {
+      participantsMap.set(currentPeerId, {
+        uid: currentPeerId,
+        name: peerName,
+        privateId: peerPrivateId || undefined,
+      });
+    }
+    if (heldCall.peerId) {
+      participantsMap.set(heldCall.peerId, {
+        uid: heldCall.peerId,
+        name: heldCall.peerName,
+        privateId: heldCall.peerPrivateId,
+      });
+    }
+
+    const mergedRoomName = `gt_merge_${session.id.slice(0, 24)}`;
+    const participants = Array.from(participantsMap.values());
+
+    setHeldCall(null);
+    setIsLocalHold(false);
+    await mergeCallsIntoConference({
+      primaryCallId: session.id,
+      secondaryCallId: heldCall.call.id,
+      mergedRoomName,
+      participants,
+    });
+  }, [heldCall, session, uid, profile, user, currentPeerId, peerName, peerPrivateId]);
+
+  const openCallScreen = useCallback(() => {
+    if (!activeCallId) return;
+    router.push({
+      pathname: '/voice-call',
+      params: { callId: activeCallId, resume: '1' },
+    });
+  }, [activeCallId]);
+
+  return (
+    <ActiveCallContext.Provider
+      value={{
+        session,
+        activeCallId,
+        activeRole,
+        peerName,
+        peerId: currentPeerId,
+        peerPrivateId,
+        routeLabel,
+        vehicleType,
+        heldCall,
+        waitingCall,
+        audioStatus,
+        audioDetail,
+        participantCount,
+        isMuted,
+        isSpeaker,
+        isLocalHold,
+        isRemoteHold,
+        effectiveHold,
+        seconds,
+        errorMsg,
+        micReady,
+        isCallLive,
+        isCallClosed,
+        startOutgoingCall,
+        openIncomingCall,
+        toggleMute,
+        toggleSpeaker,
+        toggleHold,
+        acceptActiveCall,
+        declineActiveCall,
+        endActiveCall,
+        declineWaitingCall,
+        holdAndAcceptWaiting,
+        endAndAcceptWaiting,
+        swapCalls,
+        mergeCalls,
+        openCallScreen,
+        clearClosedCall,
+      }}>
+      {children}
+    </ActiveCallContext.Provider>
+  );
+}
+
+export function useActiveCall() {
+  return useContext(ActiveCallContext);
+}

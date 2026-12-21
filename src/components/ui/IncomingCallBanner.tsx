@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { Modal, Platform, Vibration } from 'react-native';
 
 import { CallScreenLayout } from '@/components/ui/CallScreenLayout';
+import { useActiveCall } from '@/providers/ActiveCallProvider';
 import { useAuth } from '@/providers/AuthProvider';
 import {
   answerCallSession,
@@ -30,6 +31,7 @@ function stopNativeVibration() {
  */
 export function IncomingCallBanner() {
   const { user, profile } = useAuth();
+  const { isCallLive } = useActiveCall();
   const uid = user?.uid ?? null;
   const pathname = usePathname();
   const [incomingCall, setIncomingCall] = useState<CallSession | null>(null);
@@ -46,7 +48,10 @@ export function IncomingCallBanner() {
   }, [uid]);
 
   const activeIncoming = incomingCall && incomingCall.calleeId === uid ? incomingCall : null;
-  const showFullScreen = Boolean(uid && activeIncoming && pathname !== '/voice-call');
+  // When already in a live call (even minimized as popup), ActiveCallProvider handles Call Waiting!
+  const showFullScreen = Boolean(
+    uid && activeIncoming && pathname !== '/voice-call' && !isCallLive
+  );
 
   // Acknowledge ringing so caller transitions from "Calling..." -> "Ringing..."
   const activeIncomingId = activeIncoming?.id;

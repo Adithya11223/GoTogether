@@ -20,6 +20,11 @@ export const CALL_CATEGORY_ID = 'incoming_call';
 export const CALL_ACTION_ANSWER = 'answer';
 export const CALL_ACTION_DECLINE = 'decline';
 
+export const ONGOING_CALL_CATEGORY_ID = 'ongoing_call_actions';
+export const ONGOING_CALL_ACTION_RETURN = 'ongoing_return';
+export const ONGOING_CALL_ACTION_END = 'ongoing_end';
+export const ONGOING_CALL_NOTIFICATION_ID = 'gotogether-ongoing-call';
+
 let handlerConfigured = false;
 let channelsReady = false;
 let categoriesReady = false;
@@ -55,22 +60,41 @@ export async function setupPushNotifications(): Promise<void> {
   if (!categoriesReady) {
     categoriesReady = true;
     try {
-      await Notifications.setNotificationCategoryAsync(CALL_CATEGORY_ID, [
-        {
-          identifier: CALL_ACTION_ANSWER,
-          buttonTitle: 'Answer',
-          options: {
-            opensAppToForeground: true,
+      await Promise.allSettled([
+        Notifications.setNotificationCategoryAsync(CALL_CATEGORY_ID, [
+          {
+            identifier: CALL_ACTION_ANSWER,
+            buttonTitle: 'Answer',
+            options: {
+              opensAppToForeground: true,
+            },
           },
-        },
-        {
-          identifier: CALL_ACTION_DECLINE,
-          buttonTitle: 'Decline',
-          options: {
-            isDestructive: true,
-            opensAppToForeground: false,
+          {
+            identifier: CALL_ACTION_DECLINE,
+            buttonTitle: 'Decline',
+            options: {
+              isDestructive: true,
+              opensAppToForeground: false,
+            },
           },
-        },
+        ]),
+        Notifications.setNotificationCategoryAsync(ONGOING_CALL_CATEGORY_ID, [
+          {
+            identifier: ONGOING_CALL_ACTION_RETURN,
+            buttonTitle: 'Return',
+            options: {
+              opensAppToForeground: true,
+            },
+          },
+          {
+            identifier: ONGOING_CALL_ACTION_END,
+            buttonTitle: 'End Call',
+            options: {
+              isDestructive: true,
+              opensAppToForeground: false,
+            },
+          },
+        ]),
       ]);
     } catch {
       // Ignore if category registration is unsupported
@@ -129,7 +153,70 @@ export async function setupPushNotifications(): Promise<void> {
           contentType: AndroidAudioContentType.SONIFICATION,
         },
       }),
+      Notifications.setNotificationChannelAsync('ongoing_call', {
+        name: 'Ongoing Voice Call',
+        importance: AndroidImportance.LOW,
+        enableVibrate: false,
+        enableLights: false,
+        showBadge: false,
+        lockscreenVisibility: AndroidNotificationVisibility.PUBLIC,
+        sound: null,
+      }),
     ]);
+  }
+}
+
+/**
+ * Displays or silently updates the persistent Android/iOS notification bar entry
+ * while a Private ID call is running so the user can see it and return/hang up
+ * from any other app or lock screen (just like WhatsApp).
+ */
+export async function showOrUpdateOngoingCallNotification(input: {
+  callId: string;
+  title: string;
+  body: string;
+}): Promise<void> {
+  if (Platform.OS === 'web') return;
+  try {
+    await setupPushNotifications();
+    const perms = await Notifications.getPermissionsAsync();
+    if (perms.status !== 'granted') return;
+
+    await Notifications.scheduleNotificationAsync({
+      identifier: ONGOING_CALL_NOTIFICATION_ID,
+      content: {
+        title: input.title,
+        body: input.body,
+        sound: false,
+        sticky: true,
+        autoDismiss: false,
+        categoryIdentifier: ONGOING_CALL_CATEGORY_ID,
+        data: {
+          type: 'ongoing_call',
+          targetRoute: '/voice-call',
+          targetParams: {
+            callId: input.callId,
+            resume: '1',
+          },
+        },
+        ...(Platform.OS === 'android' ? { channelId: 'ongoing_call' } : {}),
+      },
+      trigger: null,
+    });
+  } catch {
+    // Non-fatal
+  }
+}
+
+/**
+ * Clears the persistent ongoing-call notification when the call finishes.
+ */
+export async function dismissOngoingCallNotification(): Promise<void> {
+  if (Platform.OS === 'web') return;
+  try {
+    await Notifications.dismissNotificationAsync(ONGOING_CALL_NOTIFICATION_ID).catch(() => {});
+  } catch {
+    // Non-fatal
   }
 }
 

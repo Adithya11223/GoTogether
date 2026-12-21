@@ -3,6 +3,7 @@ import { Href, router } from 'expo-router';
 import { useEffect, useRef } from 'react';
 import { Platform } from 'react-native';
 
+import { useActiveCall } from '@/providers/ActiveCallProvider';
 import { useAuth } from '@/providers/AuthProvider';
 import { answerCallSession, declineCallSession, markCallRinging } from '@/services/calls';
 import { shouldShowNotification, subscribeToNotifications } from '@/services/notifications';
@@ -10,6 +11,8 @@ import {
   CALL_ACTION_ANSWER,
   CALL_ACTION_DECLINE,
   isExpoGoAndroid,
+  ONGOING_CALL_ACTION_END,
+  ONGOING_CALL_ACTION_RETURN,
   registerPushTokenForUser,
   setupPushNotifications,
   showLocalBannerNotification,
@@ -24,10 +27,16 @@ import {
  */
 export function NotificationBridge() {
   const { user, profile } = useAuth();
+  const { endActiveCall } = useActiveCall();
+  const endActiveCallRef = useRef(endActiveCall);
   const uid = user?.uid ?? null;
   const appSettingsRef = useRef(profile?.appSettings);
   const seenIdsRef = useRef<Set<string>>(new Set());
   const initializedRef = useRef(false);
+
+  useEffect(() => {
+    endActiveCallRef.current = endActiveCall;
+  }, [endActiveCall]);
 
   useEffect(() => {
     appSettingsRef.current = profile?.appSettings;
@@ -51,6 +60,19 @@ export function NotificationBridge() {
         targetParams?: Record<string, string>;
       };
       const callId = data?.targetParams?.callId;
+
+      if (response.actionIdentifier === ONGOING_CALL_ACTION_END) {
+        await endActiveCallRef.current().catch(() => {});
+        return;
+      }
+
+      if (response.actionIdentifier === ONGOING_CALL_ACTION_RETURN && callId) {
+        router.push({
+          pathname: '/voice-call',
+          params: { callId, resume: '1' },
+        });
+        return;
+      }
 
       if (response.actionIdentifier === CALL_ACTION_DECLINE && callId) {
         await Notifications.dismissNotificationAsync(reqId).catch(() => {});
