@@ -239,10 +239,26 @@ export default function AddVehicleScreen() {
         ]);
       }
     } catch (error) {
-      Alert.alert(
-        'Could not save vehicle',
-        getFriendlyFirebaseError(error, 'Please check your Firebase setup and try again.')
-      );
+      const raw = error instanceof Error ? error.message : String(error ?? '');
+      if (
+        !isEditing &&
+        !canAddVehicle &&
+        (raw.includes('permission-denied') || raw.includes('Missing or insufficient permissions'))
+      ) {
+        Alert.alert(
+          'Verification Required',
+          'Please verify both your Government ID (Aadhaar) and Driving License before adding a vehicle.',
+          [
+            { text: 'Cancel', style: 'cancel' },
+            { text: 'Verify Now', onPress: () => router.push('/verification-status') },
+          ]
+        );
+      } else {
+        Alert.alert(
+          'Could not save vehicle',
+          getFriendlyFirebaseError(error, 'Please try again in a moment.')
+        );
+      }
     } finally {
       setIsSaving(false);
     }
@@ -399,8 +415,18 @@ export default function AddVehicleScreen() {
             : 'Register a car or bike for pooling'
         }
         rightElement={
-          <View style={styles.rcBadge}>
-            <Text style={styles.rcBadgeText}>{isEditing ? 'Editing' : 'RC Verified'}</Text>
+          <View
+            style={[
+              styles.rcBadge,
+              !isEditing && !canAddVehicle && { backgroundColor: Palette.amberContainer },
+            ]}>
+            <Text
+              style={[
+                styles.rcBadgeText,
+                !isEditing && !canAddVehicle && { color: Palette.onAmberContainer },
+              ]}>
+              {isEditing ? 'Editing' : canAddVehicle ? 'ID Verified' : 'Unverified'}
+            </Text>
           </View>
         }
       />

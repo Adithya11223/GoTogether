@@ -26,7 +26,7 @@ export function getFriendlyFirebaseError(error: unknown, fallback: string): stri
     return 'Email/Password sign-in is not enabled yet in Firebase Console.';
   }
   if (raw.includes('permission-denied') || raw.includes('Missing or insufficient permissions')) {
-    return 'Database permission denied. Make sure Cloud Firestore and security rules are enabled.';
+    return "You don't have permission for this action. Please make sure your profile is verified and try again.";
   }
   if (raw.includes('failed-precondition') || raw.includes('requires an index')) {
     return 'A Firestore index is still building. Please try again in a minute.';
