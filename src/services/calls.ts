@@ -3,6 +3,7 @@ import {
   arrayUnion,
   collection,
   doc,
+  getDoc,
   onSnapshot,
   query,
   setDoc,
@@ -221,9 +222,25 @@ export async function declineCallSession(
   });
 }
 
+/**
+ * Fetches a single call session once (used to re-attach cleanly when reopening
+ * a live call from the Android notification bar after Activity recreation).
+ */
+export async function getCallSession(callId: string): Promise<CallSession | null> {
+  if (!db || !callId) return null;
+  const snap = await getDoc(doc(db, CALLS_COLLECTION, callId));
+  return snap.exists() ? (snap.data() as CallSession) : null;
+}
+
 export async function endCallSession(
   callId: string,
-  reason: 'ended' | 'missed' = 'ended'
+  reason: 'ended' | 'missed' = 'ended',
+  missedInfo?: {
+    calleeId?: string;
+    callerName?: string;
+    callerId?: string;
+    routeLabel?: string;
+  }
 ): Promise<void> {
   const firestore = requireDb();
   const now = Date.now();
@@ -232,6 +249,20 @@ export async function endCallSession(
     endedAt: now,
     updatedAt: now,
   });
+
+  // WhatsApp-style Missed Call alert in receiver's Notification Center & lock screen
+  if (reason === 'missed' && missedInfo?.calleeId && missedInfo.callerName) {
+    createNotification({
+      userId: missedInfo.calleeId,
+      category: 'alerts',
+      type: 'missed_call',
+      title: 'Missed Voice Call',
+      body: missedInfo.routeLabel
+        ? `Missed call from ${missedInfo.callerName} · ${missedInfo.routeLabel}`
+        : `Missed Private ID call from ${missedInfo.callerName}`,
+      targetRoute: '/(tabs)/chat',
+    }).catch(() => {});
+  }
 }
 
 export interface LiveKitTokenResponse {

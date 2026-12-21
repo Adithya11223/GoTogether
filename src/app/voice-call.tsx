@@ -46,8 +46,12 @@ export default function VoiceCallScreen() {
   const { user, profile } = useAuth();
   const call = useActiveCall();
 
-  // Start outgoing or attach incoming call once on mount; re-attaching with resume=1 does nothing (keeps live audio!)
+  // Start outgoing, attach incoming, OR reattach seamlessly after Activity recreation!
   useEffect(() => {
+    if (resume === '1' && paramCallId) {
+      call.reattachCall(paramCallId).catch(() => {});
+      return;
+    }
     if (resume === '1') return;
     if (paramRole === 'callee' && paramCallId) {
       call.openIncomingCall({
@@ -142,6 +146,9 @@ export default function VoiceCallScreen() {
     : null;
 
   const handleMinimize = () => {
+    if (call.isCallClosed) {
+      call.clearClosedCall();
+    }
     safeBack('/(tabs)/chat');
   };
 

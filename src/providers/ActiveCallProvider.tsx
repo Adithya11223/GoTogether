@@ -15,6 +15,7 @@ import {
   answerCallSession,
   declineCallSession,
   endCallSession,
+  getCallSession,
   markCallRinging,
   mergeCallsIntoConference,
   requestLiveKitCallToken,
@@ -36,7 +37,15 @@ import {
   type VoiceEngineState,
 } from '@/services/voice-engine';
 import type { CallParticipant, CallSession, VehicleType } from '@/types/models';
-import { startIncomingRingtone, startWebRingtone } from '@/utils/ringtone';
+import {
+  startIncomingRingtone,
+  startOutgoingRingtone,
+  startWebRingtone,
+} from '@/utils/ringtone';
+import {
+  consumePendingEndCallId,
+  subscribeToNotificationEndCall,
+} from '../../modules/ongoing-call-service';
 
 function stopNativeVibration() {
   if (Platform.OS === 'web') return;
@@ -51,6 +60,13 @@ export function formatCallTimer(totalSec: number): string {
   const mm = String(Math.floor(totalSec / 60)).padStart(2, '0');
   const ss = String(totalSec % 60).padStart(2, '0');
   return `${mm}:${ss}`;
+}
+
+export function computeElapsedSeconds(answeredAt?: number | null, fallbackSec = 0): number {
+  if (typeof answeredAt === 'number' && answeredAt > 0) {
+    return Math.max(0, Math.floor((Date.now() - answeredAt) / 1000));
+  }
+  return Math.max(0, fallbackSec);
 }
 
 export function isClosedCallStatus(status?: CallSession['status'] | null): boolean {
@@ -117,6 +133,7 @@ interface ActiveCallContextValue {
   isCallClosed: boolean;
   startOutgoingCall: (params: StartOutgoingCallParams) => void;
   openIncomingCall: (params: OpenIncomingCallParams) => void;
+  reattachCall: (callId: string) => Promise<void>;
   toggleMute: () => void;
   toggleSpeaker: () => void;
   toggleHold: () => Promise<void>;
@@ -156,6 +173,7 @@ const ActiveCallContext = createContext<ActiveCallContextValue>({
   isCallClosed: false,
   startOutgoingCall: () => {},
   openIncomingCall: () => {},
+  reattachCall: async () => {},
   toggleMute: () => {},
   toggleSpeaker: () => {},
   toggleHold: async () => {},
@@ -210,6 +228,8 @@ export function ActiveCallProvider({ children }: { children: React.ReactNode }) 
 
   const voiceEngineRef = useRef<VoiceEngineController | null>(null);
   const startingCallRef = useRef(false);
+  const effectiveHoldRef = useRef(false);
+  const sessionRef = useRef<CallSession | null>(null);
   const hasHeldCall = Boolean(heldCall);
 
   const isCallee = activeRole === 'callee';
@@ -226,6 +246,14 @@ export function ActiveCallProvider({ children }: { children: React.ReactNode }) 
     session?.heldBy && uid && session.heldBy.some((id) => id !== uid)
   );
   const effectiveHold = isLocalHold || isRemoteHold;
+
+  useEffect(() => {
+    effectiveHoldRef.current = effectiveHold;
+  }, [effectiveHold]);
+
+  useEffect(() => {
+    sessionRef.current = session;
+  }, [session]);
 
   const isCallClosed = isClosedCallStatus(session?.status);
   const isCallLive = Boolean(activeCallId && !isCallClosed);
@@ -403,6 +431,38 @@ export function ActiveCallProvider({ children }: { children: React.ReactNode }) 
       setParticipantCount(1);
     },
     [activeCallId, teardownEngine]
+  );
+
+  // Re-attaches cleanly to an active call when user taps "Return" on the Android notification
+  // bar after the Activity was destroyed (e.g. swiped away from Recents) — zero blank screen!
+  const reattachCall = useCallback(
+    async (callId: string) => {
+      if (!callId || activeCallId === callId || !uid) return;
+      try {
+        const docData = await getCallSession(callId);
+        if (!docData) return;
+        const role: 'caller' | 'callee' =
+          docData.callerId === uid ? 'caller' : 'callee';
+        const nextPeerId = role === 'callee' ? docData.callerId : docData.calleeId;
+        const nextPeerName = role === 'callee' ? docData.callerName : docData.calleeName;
+        const nextPeerPriv =
+          role === 'callee' ? docData.callerPrivateId : docData.calleePrivateId;
+
+        setActiveCallId(docData.id);
+        setActiveRole(role);
+        setPeerIdState(nextPeerId);
+        setPeerNameState(nextPeerName);
+        setPeerPrivateId(nextPeerPriv || null);
+        setRouteLabelState(docData.routeLabel);
+        setVehicleType(docData.vehicleType === 'bike' ? 'bike' : 'car');
+        setIsLocalHold(Boolean(docData.heldBy?.includes(uid)));
+        setSeconds(computeElapsedSeconds(docData.answeredAt, 0));
+        setSession(docData);
+      } catch {
+        // Non-fatal
+      }
+    },
+    [activeCallId, uid]
   );
 
   // Clean up if user signs out
@@ -596,7 +656,9 @@ export function ActiveCallProvider({ children }: { children: React.ReactNode }) 
 
       setAudioStatus('connecting');
       setAudioDetail(
-        session.mergedIntoRoom ? 'Joining merged call...' : 'Connecting secure voice audio...'
+        sessionRef.current?.mergedIntoRoom
+          ? 'Joining merged call...'
+          : 'Connecting secure voice audio...'
       );
       const tokRes = await requestLiveKitCallToken(targetRoomName);
       if (!active) return;
@@ -606,7 +668,7 @@ export function ActiveCallProvider({ children }: { children: React.ReactNode }) 
         return;
       }
       await engine.connect(tokRes.data.serverUrl, tokRes.data.token);
-      if (effectiveHold) {
+      if (effectiveHoldRef.current) {
         await engine.setHold(true).catch(() => {});
       }
     };
@@ -620,7 +682,6 @@ export function ActiveCallProvider({ children }: { children: React.ReactNode }) 
         voiceEngineRef.current = null;
       }
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session?.status, targetRoomName]);
 
   // Keep engine hold state synced
@@ -628,14 +689,20 @@ export function ActiveCallProvider({ children }: { children: React.ReactNode }) 
     voiceEngineRef.current?.setHold(effectiveHold).catch(() => {});
   }, [effectiveHold]);
 
-  // Ringing ringtone + vibration while session is ringing
+  // Incoming ringtone on callee side; authentic gentle ringback tone on caller side
+  // ONLY once receiver confirms ringing (`calleeRingingAt`) — just like WhatsApp!
+  const isCalleeConfirmedRinging = Boolean(session?.calleeRingingAt);
   useEffect(() => {
     if (session?.status !== 'ringing') {
       stopNativeVibration();
       return;
     }
 
-    const stopTone = isCallee ? startIncomingRingtone() : startWebRingtone('outgoing');
+    const stopTone = isCallee
+      ? startIncomingRingtone()
+      : isCalleeConfirmedRinging
+        ? startOutgoingRingtone()
+        : startWebRingtone('outgoing');
     let pulse: ReturnType<typeof setInterval> | null = null;
 
     if (Platform.OS !== 'web') {
@@ -660,81 +727,115 @@ export function ActiveCallProvider({ children }: { children: React.ReactNode }) 
       if (pulse) clearInterval(pulse);
       stopNativeVibration();
     };
-  }, [session?.status, isCallee]);
+  }, [session?.status, isCallee, isCalleeConfirmedRinging]);
 
-  // Auto-mark unanswered outgoing call as missed after 60 seconds
+  // Auto-mark unanswered outgoing call as missed after 60 seconds (+ send Missed Call alert!)
   useEffect(() => {
     if (isCallee || !activeCallId || session?.status !== 'ringing') return;
     const timeout = setTimeout(() => {
-      endCallSession(activeCallId, 'missed').catch(() => {});
+      endCallSession(activeCallId, 'missed', {
+        calleeId: session.calleeId,
+        callerId: session.callerId,
+        callerName: session.callerName,
+        routeLabel: session.routeLabel,
+      }).catch(() => {});
     }, 60_000);
     return () => clearTimeout(timeout);
-  }, [isCallee, activeCallId, session?.status]);
+  }, [
+    isCallee,
+    activeCallId,
+    session?.status,
+    session?.calleeId,
+    session?.callerId,
+    session?.callerName,
+    session?.routeLabel,
+  ]);
 
-  // BUG #5 FIX: Stable 1-second timer (depends on boolean hasHeldCall, NOT object ref!)
+  // Drift-free timestamp-anchored timer (NEVER lags behind in Android background / Doze!)
+  const activeAnsweredAt = session?.answeredAt ?? null;
   useEffect(() => {
     if (session?.status !== 'accepted' && !hasHeldCall) return;
-    const timer = setInterval(() => {
-      if (session?.status === 'accepted') setSeconds((s) => s + 1);
-      if (hasHeldCall) {
-        setHeldCall((prev) => (prev ? { ...prev, seconds: prev.seconds + 1 } : null));
+    const syncTicks = () => {
+      if (sessionRef.current?.status === 'accepted') {
+        const nextSec = activeAnsweredAt
+          ? computeElapsedSeconds(activeAnsweredAt, 0)
+          : null;
+        if (nextSec !== null) {
+          setSeconds(nextSec);
+        } else {
+          setSeconds((s) => s + 1);
+        }
       }
-    }, 1000);
+      if (hasHeldCall) {
+        setHeldCall((prev) =>
+          prev
+            ? {
+                ...prev,
+                seconds: prev.call.answeredAt
+                  ? computeElapsedSeconds(prev.call.answeredAt, prev.seconds + 1)
+                  : prev.seconds + 1,
+              }
+            : null
+        );
+      }
+    };
+    const timer = setInterval(syncTicks, 1000);
     return () => clearInterval(timer);
-  }, [session?.status, hasHeldCall]);
+  }, [session?.status, activeAnsweredAt, hasHeldCall]);
 
-  // Persistent mobile notification bar + real Android Foreground Service
-  // (starts FGS with microphone type once call is accepted and mic is ready!)
+  // Persistent mobile notification bar + real Android Foreground Service with live chronometer
+  const activeStatus = session?.status ?? null;
+  const activeRingingAt = session?.calleeRingingAt ?? null;
+  const activeMergedRoom = session?.mergedIntoRoom ?? null;
+  const activeParticipantsLen = session?.participants?.length ?? 0;
+
   useEffect(() => {
     if (!isCallLive || !activeCallId) {
       dismissOngoingCallNotification().catch(() => {});
       return;
     }
 
-    const isMerged = Boolean(session?.mergedIntoRoom && session?.participants?.length);
+    const isMerged = Boolean(activeMergedRoom && activeParticipantsLen > 0);
     const title = isMerged
-      ? `Merged Call · ${Math.max(participantCount, session?.participants?.length ?? 2)} people`
+      ? `Merged Call · ${Math.max(participantCount, activeParticipantsLen)} people`
       : peerName;
 
-    const statusLine = !session
+    const statusLine = !activeStatus
       ? 'Calling...'
-      : session.status === 'ringing'
+      : activeStatus === 'ringing'
         ? isCallee
           ? 'Incoming voice call...'
-          : session.calleeRingingAt
+          : activeRingingAt
             ? 'Ringing...'
             : 'Calling...'
         : isLocalHold
-          ? `On hold · ${formatCallTimer(seconds)} · Tap to return`
+          ? 'On hold · Tap to return'
           : isRemoteHold
-            ? `Put on hold · ${formatCallTimer(seconds)} · Tap to return`
-            : `Ongoing call · ${formatCallTimer(seconds)} · Tap to return`;
+            ? `${peerName.split(/\s+/)[0]} put you on hold · Tap to return`
+            : 'Ongoing voice call · Tap to return';
 
-    const shouldFire =
-      !session ||
-      session.status !== 'accepted' ||
-      seconds === 0 ||
-      seconds === 1 ||
-      seconds % 15 === 0;
-
-    if (shouldFire) {
-      showOrUpdateOngoingCallNotification({
-        callId: activeCallId,
-        title,
-        body: statusLine,
-        useForegroundService: session?.status === 'accepted' && micReady !== false,
-      }).catch(() => {});
-    }
+    showOrUpdateOngoingCallNotification({
+      callId: activeCallId,
+      title,
+      body: statusLine,
+      useForegroundService: activeStatus === 'accepted' && micReady !== false,
+      startedAtMs: activeStatus === 'accepted' ? (activeAnsweredAt ?? Date.now()) : 0,
+      isHeld: effectiveHold,
+    }).catch(() => {});
   }, [
     isCallLive,
     activeCallId,
-    session,
+    activeStatus,
+    activeRingingAt,
+    activeAnsweredAt,
+    activeMergedRoom,
+    activeParticipantsLen,
     peerName,
     isCallee,
     isLocalHold,
     isRemoteHold,
+    effectiveHold,
     participantCount,
-    seconds,
     micReady,
   ]);
 
@@ -801,9 +902,18 @@ export function ActiveCallProvider({ children }: { children: React.ReactNode }) 
       if (primaryId) {
         dismissCallNotification(primaryId).catch(() => {});
         if (!session || !isClosedCallStatus(session.status) || explicitCallId) {
+          const isMissed = session?.status === 'ringing' && !isCallee;
           await endCallSession(
             primaryId,
-            session?.status === 'ringing' ? 'missed' : 'ended'
+            isMissed ? 'missed' : 'ended',
+            isMissed && session
+              ? {
+                  calleeId: session.calleeId,
+                  callerId: session.callerId,
+                  callerName: session.callerName,
+                  routeLabel: session.routeLabel,
+                }
+              : undefined
           ).catch(() => {});
         }
       }
@@ -842,8 +952,26 @@ export function ActiveCallProvider({ children }: { children: React.ReactNode }) 
       setWaitingCall(null);
       return false;
     },
-    [activeCallId, session, mergedSecondaryId, heldCall, uid, teardownEngine]
+    [activeCallId, session, isCallee, mergedSecondaryId, heldCall, uid, teardownEngine]
   );
+
+  // Sync native notification "End Call" taps (both live & after Recents swipe / cold start!)
+  useEffect(() => {
+    const pendingId = consumePendingEndCallId();
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    if (pendingId) {
+      timer = setTimeout(() => {
+        endActiveCall(pendingId).catch(() => {});
+      }, 0);
+    }
+    const unsub = subscribeToNotificationEndCall((callId) => {
+      endActiveCall(callId).catch(() => {});
+    });
+    return () => {
+      if (timer) clearTimeout(timer);
+      unsub();
+    };
+  }, [endActiveCall]);
 
   const declineWaitingCall = useCallback(async () => {
     if (!waitingCall) return;
@@ -984,6 +1112,7 @@ export function ActiveCallProvider({ children }: { children: React.ReactNode }) 
         isCallClosed,
         startOutgoingCall,
         openIncomingCall,
+        reattachCall,
         toggleMute,
         toggleSpeaker,
         toggleHold,

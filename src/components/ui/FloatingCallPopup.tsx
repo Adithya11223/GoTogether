@@ -96,20 +96,20 @@ export function FloatingCallPopup() {
         : '#5EEAD4';
 
   return (
-    <GestureDetector gesture={dragGesture}>
-      <Animated.View
-        pointerEvents="box-none"
-        style={[
-          styles.wrapper,
-          { top: Math.max(insets.top, 12) + 8 },
-          animatedStyle,
-        ]}>
-        <Pressable
-          onPress={openCallScreen}
-          accessibilityRole="button"
-          accessibilityLabel="Return to active call"
-          style={({ pressed }) => [styles.pill, pressed && styles.pillPressed]}>
-          <View style={styles.left}>
+    <Animated.View
+      pointerEvents="box-none"
+      style={[
+        styles.wrapper,
+        { top: Math.max(insets.top, 12) + 8 },
+        animatedStyle,
+      ]}>
+      <View style={styles.pill}>
+        <GestureDetector gesture={dragGesture}>
+          <Pressable
+            onPress={openCallScreen}
+            accessibilityRole="button"
+            accessibilityLabel="Return to active call"
+            style={({ pressed }) => [styles.left, pressed && styles.pillPressed]}>
             <View style={styles.avatarWrap}>
               {isMerged ? (
                 <View style={styles.groupIcon}>
@@ -134,38 +134,42 @@ export function FloatingCallPopup() {
                 {statusText}
               </Text>
             </View>
-          </View>
+          </Pressable>
+        </GestureDetector>
 
-          <View style={styles.actions}>
-            <Pressable
-              onPress={(e) => {
-                e.stopPropagation?.();
-                toggleMute();
-              }}
-              accessibilityRole="button"
-              accessibilityLabel={isMuted ? 'Unmute microphone' : 'Mute microphone'}
-              style={[styles.miniBtn, isMuted && styles.miniBtnMuted]}>
-              <MaterialIcons
-                name={isMuted ? 'mic-off' : 'mic'}
-                size={17}
-                color={isMuted ? '#0A0A0C' : '#FFFFFF'}
-              />
-            </Pressable>
+        <View style={styles.actions}>
+          <Pressable
+            onPress={toggleMute}
+            accessibilityRole="button"
+            accessibilityLabel={isMuted ? 'Unmute microphone' : 'Mute microphone'}
+            style={({ pressed }) => [
+              styles.miniBtn,
+              isMuted && styles.miniBtnMuted,
+              pressed && styles.pillPressed,
+            ]}>
+            <MaterialIcons
+              name={isMuted ? 'mic-off' : 'mic'}
+              size={17}
+              color={isMuted ? '#0A0A0C' : '#FFFFFF'}
+            />
+          </Pressable>
 
-            <Pressable
-              onPress={(e) => {
-                e.stopPropagation?.();
-                endActiveCall().catch(() => {});
-              }}
-              accessibilityRole="button"
-              accessibilityLabel="End call"
-              style={[styles.miniBtn, styles.miniBtnEnd]}>
-              <MaterialIcons name="call-end" size={17} color="#FFFFFF" />
-            </Pressable>
-          </View>
-        </Pressable>
-      </Animated.View>
-    </GestureDetector>
+          <Pressable
+            onPress={() => {
+              endActiveCall().catch(() => {});
+            }}
+            accessibilityRole="button"
+            accessibilityLabel="End call"
+            style={({ pressed }) => [
+              styles.miniBtn,
+              styles.miniBtnEnd,
+              pressed && styles.pillPressed,
+            ]}>
+            <MaterialIcons name="call-end" size={17} color="#FFFFFF" />
+          </Pressable>
+        </View>
+      </View>
+    </Animated.View>
   );
 }
 

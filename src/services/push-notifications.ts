@@ -186,15 +186,21 @@ export async function showOrUpdateOngoingCallNotification(input: {
   title: string;
   body: string;
   useForegroundService?: boolean;
+  startedAtMs?: number;
+  isHeld?: boolean;
 }): Promise<void> {
   if (Platform.OS === 'web') return;
   try {
+    const startedAtMs = input.startedAtMs ?? 0;
+    const isHeld = Boolean(input.isHeld);
     if (Platform.OS === 'android' && hasNativeOngoingCallService && input.useForegroundService) {
       if (!ongoingServiceActive) {
         const started = await startNativeOngoingCallService(
           input.title,
           input.body,
-          input.callId
+          input.callId,
+          startedAtMs,
+          isHeld
         );
         if (started) {
           ongoingServiceActive = true;
@@ -205,7 +211,9 @@ export async function showOrUpdateOngoingCallNotification(input: {
         const updated = await updateNativeOngoingCallService(
           input.title,
           input.body,
-          input.callId
+          input.callId,
+          startedAtMs,
+          isHeld
         );
         if (updated) return;
       }

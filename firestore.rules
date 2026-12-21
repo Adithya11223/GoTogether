@@ -353,6 +353,7 @@ service cloud.firestore {
         request.resource.data.category in ['trips', 'chat', 'reviews', 'alerts'] &&
         request.resource.data.type in [
           'incoming_call',
+          'missed_call',
           'chat_message',
           'review_received',
           'ride_completed',

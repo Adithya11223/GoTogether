@@ -2,11 +2,10 @@ import { createAudioPlayer, setAudioModeAsync, type AudioPlayer } from 'expo-aud
 import { Platform } from 'react-native';
 
 const INCOMING_RINGTONE_ASSET = require('@/assets/sounds/incoming_ringtone.wav');
+const OUTGOING_RINGBACK_ASSET = require('@/assets/sounds/outgoing_ringback.wav');
 
 /**
  * Lightweight Web Audio API ringtone/ringback helper for Web preview.
- * On native iOS/Android, callers pair this with Vibration + expo-haptics
- * (custom native audio ringtones require a dev build with expo-audio).
  */
 export function startWebRingtone(kind: 'incoming' | 'outgoing'): () => void {
   if (Platform.OS !== 'web' || typeof window === 'undefined') {
@@ -68,15 +67,7 @@ export function startWebRingtone(kind: 'incoming' | 'outgoing'): () => void {
   };
 }
 
-/**
- * Plays a looping WhatsApp-style incoming call ringtone on Android/iOS (via expo-audio)
- * and Web Audio API on browsers. Returns a cleanup function that immediately stops & frees it.
- */
-export function startIncomingRingtone(): () => void {
-  if (Platform.OS === 'web') {
-    return startWebRingtone('incoming');
-  }
-
+function playLoopingAsset(asset: number, volume: number): () => void {
   let stopped = false;
   let player: AudioPlayer | null = null;
 
@@ -88,9 +79,9 @@ export function startIncomingRingtone(): () => void {
     .then(() => {
       if (stopped) return;
       try {
-        const next = createAudioPlayer(INCOMING_RINGTONE_ASSET);
+        const next = createAudioPlayer(asset);
         next.loop = true;
-        next.volume = 1.0;
+        next.volume = volume;
         next.play();
         player = next;
       } catch {
@@ -114,4 +105,26 @@ export function startIncomingRingtone(): () => void {
       player = null;
     }
   };
+}
+
+/**
+ * Plays a looping WhatsApp-style incoming call ringtone on Android/iOS (via expo-audio)
+ * and Web Audio API on browsers. Returns a cleanup function that immediately stops & frees it.
+ */
+export function startIncomingRingtone(): () => void {
+  if (Platform.OS === 'web') {
+    return startWebRingtone('incoming');
+  }
+  return playLoopingAsset(INCOMING_RINGTONE_ASSET, 1.0);
+}
+
+/**
+ * Plays an authentic gentle dual-tone ringback sound (`tuut... tuut...`) for the caller
+ * once the receiver's phone confirms it is ringing (`calleeRingingAt` set) — just like WhatsApp.
+ */
+export function startOutgoingRingtone(): () => void {
+  if (Platform.OS === 'web') {
+    return startWebRingtone('outgoing');
+  }
+  return playLoopingAsset(OUTGOING_RINGBACK_ASSET, 0.55);
 }

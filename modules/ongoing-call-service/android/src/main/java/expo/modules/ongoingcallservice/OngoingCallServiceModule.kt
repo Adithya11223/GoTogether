@@ -14,16 +14,39 @@ class OngoingCallServiceModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("OngoingCallService")
 
+    Events("onNotificationEndCall")
+
+    OnStartObserving {
+      OngoingCallService.onEndCallListener = { callId ->
+        sendEvent("onNotificationEndCall", mapOf("callId" to callId))
+      }
+    }
+
+    OnStopObserving {
+      OngoingCallService.onEndCallListener = null
+    }
+
     Function("isSupported") {
       true
     }
 
-    AsyncFunction("start") { title: String, body: String, callId: String ->
+    Function("consumePendingEndCallId") {
+      val prefs = context.getSharedPreferences(OngoingCallService.PREFS_NAME, Context.MODE_PRIVATE)
+      val pending = prefs.getString(OngoingCallService.KEY_PENDING_END_CALL_ID, null)
+      if (!pending.isNullOrEmpty()) {
+        prefs.edit().remove(OngoingCallService.KEY_PENDING_END_CALL_ID).apply()
+      }
+      pending
+    }
+
+    AsyncFunction("start") { title: String, body: String, callId: String, startedAtMs: Double, isHeld: Boolean ->
       val intent = Intent(context, OngoingCallService::class.java).apply {
         action = OngoingCallService.ACTION_START
         putExtra(OngoingCallService.EXTRA_TITLE, title)
         putExtra(OngoingCallService.EXTRA_BODY, body)
         putExtra(OngoingCallService.EXTRA_CALL_ID, callId)
+        putExtra(OngoingCallService.EXTRA_STARTED_AT_MS, startedAtMs.toLong())
+        putExtra(OngoingCallService.EXTRA_IS_HELD, isHeld)
       }
       try {
         ContextCompat.startForegroundService(context, intent)
@@ -33,12 +56,14 @@ class OngoingCallServiceModule : Module() {
       }
     }
 
-    AsyncFunction("update") { title: String, body: String, callId: String ->
+    AsyncFunction("update") { title: String, body: String, callId: String, startedAtMs: Double, isHeld: Boolean ->
       val intent = Intent(context, OngoingCallService::class.java).apply {
         action = OngoingCallService.ACTION_UPDATE
         putExtra(OngoingCallService.EXTRA_TITLE, title)
         putExtra(OngoingCallService.EXTRA_BODY, body)
         putExtra(OngoingCallService.EXTRA_CALL_ID, callId)
+        putExtra(OngoingCallService.EXTRA_STARTED_AT_MS, startedAtMs.toLong())
+        putExtra(OngoingCallService.EXTRA_IS_HELD, isHeld)
       }
       try {
         context.startService(intent)
