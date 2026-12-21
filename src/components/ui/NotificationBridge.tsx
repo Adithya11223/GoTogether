@@ -62,7 +62,7 @@ export function NotificationBridge() {
       const callId = data?.targetParams?.callId;
 
       if (response.actionIdentifier === ONGOING_CALL_ACTION_END) {
-        await endActiveCallRef.current().catch(() => {});
+        await endActiveCallRef.current(callId).catch(() => {});
         return;
       }
 

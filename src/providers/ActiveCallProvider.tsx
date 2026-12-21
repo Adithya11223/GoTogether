@@ -53,6 +53,15 @@ export function formatCallTimer(totalSec: number): string {
   return `${mm}:${ss}`;
 }
 
+export function isClosedCallStatus(status?: CallSession['status'] | null): boolean {
+  return (
+    status === 'ended' ||
+    status === 'declined' ||
+    status === 'missed' ||
+    status === 'busy'
+  );
+}
+
 export interface HeldCallState {
   call: CallSession;
   role: 'caller' | 'callee';
@@ -113,7 +122,7 @@ interface ActiveCallContextValue {
   toggleHold: () => Promise<void>;
   acceptActiveCall: () => Promise<void>;
   declineActiveCall: () => Promise<void>;
-  endActiveCall: () => Promise<boolean>; // returns true if call was resumed from hold
+  endActiveCall: (explicitCallId?: string) => Promise<boolean>;
   declineWaitingCall: () => Promise<void>;
   holdAndAcceptWaiting: () => Promise<void>;
   endAndAcceptWaiting: () => Promise<void>;
@@ -164,8 +173,12 @@ const ActiveCallContext = createContext<ActiveCallContextValue>({
 
 /**
  * Global voice-call manager mounted at RootLayout.
- * Keeps LiveKit audio, call state, timer, hold/merge, and the persistent mobile
- * notification bar ALIVE even when the user navigates across screens or switches apps.
+ * Handles:
+ * - Calling -> Ringing -> Connected -> Hold/Resume -> Call Waiting -> Swap -> Merge (3-way)
+ * - Auto-promoting the surviving call when one peer leaves a merged conference call
+ * - Auto-clearing heldCall if the held peer hangs up while on hold
+ * - Auto-holding active call when dialing a second peer directly from chat
+ * - Persistent mobile notification bar + real Android Foreground Service (survives Recents swipe!)
  */
 export function ActiveCallProvider({ children }: { children: React.ReactNode }) {
   const { user, profile } = useAuth();
@@ -182,6 +195,8 @@ export function ActiveCallProvider({ children }: { children: React.ReactNode }) 
 
   const [heldCall, setHeldCall] = useState<HeldCallState | null>(null);
   const [waitingCall, setWaitingCall] = useState<CallSession | null>(null);
+  const [mergedSecondaryId, setMergedSecondaryId] = useState<string | null>(null);
+  const [mergedSecondarySession, setMergedSecondarySession] = useState<CallSession | null>(null);
 
   const [audioStatus, setAudioStatus] = useState<VoiceEngineState>('idle');
   const [audioDetail, setAudioDetail] = useState<string>('');
@@ -195,6 +210,7 @@ export function ActiveCallProvider({ children }: { children: React.ReactNode }) 
 
   const voiceEngineRef = useRef<VoiceEngineController | null>(null);
   const startingCallRef = useRef(false);
+  const hasHeldCall = Boolean(heldCall);
 
   const isCallee = activeRole === 'callee';
   const currentPeerId =
@@ -211,13 +227,7 @@ export function ActiveCallProvider({ children }: { children: React.ReactNode }) 
   );
   const effectiveHold = isLocalHold || isRemoteHold;
 
-  const isCallClosed = Boolean(
-    session &&
-      (session.status === 'ended' ||
-        session.status === 'declined' ||
-        session.status === 'missed' ||
-        session.status === 'busy')
-  );
+  const isCallClosed = isClosedCallStatus(session?.status);
   const isCallLive = Boolean(activeCallId && !isCallClosed);
 
   const teardownEngine = useCallback(() => {
@@ -236,6 +246,8 @@ export function ActiveCallProvider({ children }: { children: React.ReactNode }) 
     setActiveCallId(null);
     setHeldCall(null);
     setWaitingCall(null);
+    setMergedSecondaryId(null);
+    setMergedSecondarySession(null);
     setAudioStatus('idle');
     setAudioDetail('');
     setParticipantCount(1);
@@ -246,22 +258,68 @@ export function ActiveCallProvider({ children }: { children: React.ReactNode }) 
     startingCallRef.current = false;
   }, [teardownEngine]);
 
+  const swapCalls = useCallback(async () => {
+    if (!heldCall || !session || !uid) return;
+    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+    const prevActive: HeldCallState = {
+      call: session,
+      role: activeRole,
+      peerName,
+      peerId: currentPeerId,
+      peerPrivateId: peerPrivateId || undefined,
+      seconds,
+    };
+    const nextActive = heldCall;
+
+    await Promise.all([
+      setCallHold(prevActive.call.id, uid, true),
+      setCallHold(nextActive.call.id, uid, false),
+    ]);
+
+    setHeldCall(prevActive);
+    setIsLocalHold(false);
+    setSeconds(nextActive.seconds);
+    setSession(nextActive.call);
+    setActiveCallId(nextActive.call.id);
+    setActiveRole(nextActive.role);
+    setPeerNameState(nextActive.peerName);
+    setPeerIdState(nextActive.peerId);
+    setPeerPrivateId(nextActive.peerPrivateId || null);
+    setRouteLabelState(nextActive.call.routeLabel);
+  }, [heldCall, session, uid, activeRole, peerName, currentPeerId, peerPrivateId, seconds]);
+
   const startOutgoingCall = useCallback(
     (params: StartOutgoingCallParams) => {
       if (!user || !params.peerId) return;
-      // Already running an outgoing call to this exact peer — just re-attach without cutting!
-      if (
-        isCallLive &&
-        !isCallee &&
-        (peerIdState === params.peerId || session?.calleeId === params.peerId)
-      ) {
+      // Already running an active call with this exact peer — just re-attach without cutting!
+      if (isCallLive && currentPeerId === params.peerId) {
+        return;
+      }
+      // Already holding this exact peer — swap to them instead of dialing a duplicate call!
+      if (heldCall && heldCall.peerId === params.peerId) {
+        swapCalls().catch(() => {});
         return;
       }
       if (startingCallRef.current) return;
       startingCallRef.current = true;
 
+      // BUG #7 FIX: If already on an active call with someone else (e.g. Person B),
+      // automatically place Person B on hold before dialing Person C!
+      if (isCallLive && session && session.status === 'accepted' && !heldCall) {
+        setCallHold(session.id, user.uid, true).catch(() => {});
+        setHeldCall({
+          call: session,
+          role: activeRole,
+          peerName,
+          peerId: currentPeerId,
+          peerPrivateId: peerPrivateId || undefined,
+          seconds,
+        });
+      } else {
+        teardownEngine();
+      }
+
       stopNativeVibration();
-      teardownEngine();
       setSession(null);
       setActiveCallId(null);
       setActiveRole('caller');
@@ -270,6 +328,8 @@ export function ActiveCallProvider({ children }: { children: React.ReactNode }) 
       setPeerPrivateId(params.peerPrivateId || null);
       setRouteLabelState(params.routeLabel);
       setVehicleType(params.vehicleType === 'bike' ? 'bike' : 'car');
+      setMergedSecondaryId(null);
+      setMergedSecondarySession(null);
       setIsMuted(false);
       setIsSpeaker(Platform.OS === 'android');
       setIsLocalHold(false);
@@ -300,13 +360,25 @@ export function ActiveCallProvider({ children }: { children: React.ReactNode }) 
           startingCallRef.current = false;
         });
     },
-    [user, profile, isCallLive, isCallee, peerIdState, session?.calleeId, teardownEngine]
+    [
+      user,
+      profile,
+      isCallLive,
+      currentPeerId,
+      heldCall,
+      swapCalls,
+      session,
+      activeRole,
+      peerName,
+      peerPrivateId,
+      seconds,
+      teardownEngine,
+    ]
   );
 
   const openIncomingCall = useCallback(
     (params: OpenIncomingCallParams) => {
       if (!params.callId) return;
-      // Already attached to this exact call — never disrupt audio!
       if (activeCallId === params.callId) return;
 
       stopNativeVibration();
@@ -319,6 +391,8 @@ export function ActiveCallProvider({ children }: { children: React.ReactNode }) 
       setPeerPrivateId(params.peerPrivateId || null);
       setRouteLabelState(params.routeLabel);
       setVehicleType(params.vehicleType === 'bike' ? 'bike' : 'car');
+      setMergedSecondaryId(null);
+      setMergedSecondarySession(null);
       setIsMuted(false);
       setIsSpeaker(Platform.OS === 'android');
       setIsLocalHold(false);
@@ -341,14 +415,84 @@ export function ActiveCallProvider({ children }: { children: React.ReactNode }) 
     }
   }, [uid, activeCallId, clearClosedCall]);
 
-  // Subscribe to real-time updates for the active call document
+  // Subscribe to real-time updates for the PRIMARY active call document.
+  // BUG #1 FIX: If one peer leaves a merged 3-way call, automatically promote the
+  // surviving secondary call so the remaining 2 people NEVER get cut off!
   useEffect(() => {
     if (!activeCallId) return;
     const unsub = subscribeToCallSession(activeCallId, (next) => {
+      if (
+        next &&
+        isClosedCallStatus(next.status) &&
+        mergedSecondaryId &&
+        mergedSecondarySession &&
+        !isClosedCallStatus(mergedSecondarySession.status)
+      ) {
+        const promoted = mergedSecondarySession;
+        const nextRole: 'caller' | 'callee' =
+          promoted.callerId === uid ? 'caller' : 'callee';
+        const nextPeerId =
+          nextRole === 'callee' ? promoted.callerId : promoted.calleeId;
+        const nextPeerName =
+          nextRole === 'callee' ? promoted.callerName : promoted.calleeName;
+        const nextPeerPriv =
+          nextRole === 'callee' ? promoted.callerPrivateId : promoted.calleePrivateId;
+
+        const departedPeerId =
+          next.callerId === uid ? next.calleeId : next.callerId;
+        const remainingParticipants = promoted.participants?.filter(
+          (p) => p.uid !== departedPeerId
+        );
+
+        setMergedSecondaryId(null);
+        setMergedSecondarySession(null);
+        setActiveCallId(promoted.id);
+        setActiveRole(nextRole);
+        setPeerIdState(nextPeerId);
+        setPeerNameState(nextPeerName);
+        setPeerPrivateId(nextPeerPriv || null);
+        setRouteLabelState(promoted.routeLabel);
+        setSession({
+          ...promoted,
+          participants: remainingParticipants,
+        });
+        return;
+      }
       setSession(next);
     });
     return unsub;
-  }, [activeCallId]);
+  }, [activeCallId, mergedSecondaryId, mergedSecondarySession, uid]);
+
+  // BUG #1 FIX: Subscribe to the secondary call inside a merged conference too
+  useEffect(() => {
+    if (!mergedSecondaryId) return;
+    const unsub = subscribeToCallSession(mergedSecondaryId, (next) => {
+      if (!next || isClosedCallStatus(next.status)) {
+        setMergedSecondaryId(null);
+        setMergedSecondarySession(null);
+        return;
+      }
+      setMergedSecondarySession(next);
+    });
+    return unsub;
+  }, [mergedSecondaryId]);
+
+  // BUG #2 FIX: Subscribe to the HELD call so if the held peer hangs up,
+  // we clear the held banner immediately (no ghost Swap / Merge into a dead call!).
+  const heldCallId = heldCall?.call.id ?? null;
+  useEffect(() => {
+    if (!heldCallId) return;
+    const unsub = subscribeToCallSession(heldCallId, (next) => {
+      if (!next || isClosedCallStatus(next.status)) {
+        setHeldCall(null);
+        return;
+      }
+      setHeldCall((prev) =>
+        prev && prev.call.id === next.id ? { ...prev, call: next } : prev
+      );
+    });
+    return unsub;
+  }, [heldCallId]);
 
   // Acknowledge ringing on callee side so caller switches from "Calling..." -> "Ringing..."
   useEffect(() => {
@@ -386,7 +530,10 @@ export function ActiveCallProvider({ children }: { children: React.ReactNode }) 
     }
     const unsub = subscribeToAllIncomingCalls(uid, (calls) => {
       const other = calls.find(
-        (c) => c.id !== activeCallId && c.id !== heldCall?.call.id
+        (c) =>
+          c.id !== activeCallId &&
+          c.id !== heldCallId &&
+          c.id !== mergedSecondaryId
       );
       setWaitingCall(other ?? null);
       if (other && !other.calleeRingingAt) {
@@ -397,7 +544,7 @@ export function ActiveCallProvider({ children }: { children: React.ReactNode }) 
       unsub();
       setWaitingCall(null);
     };
-  }, [uid, isCallLive, activeCallId, heldCall?.call.id]);
+  }, [uid, isCallLive, activeCallId, heldCallId, mergedSecondaryId]);
 
   // Gentle haptic pulse for call waiting
   useEffect(() => {
@@ -409,7 +556,7 @@ export function ActiveCallProvider({ children }: { children: React.ReactNode }) 
     return () => clearInterval(iv);
   }, [waitingCall]);
 
-  // Global LiveKit audio connection — STAYS ALIVE across screen navigation AND app switching!
+  // Global LiveKit audio connection — STAYS ALIVE across screens, app switches & Recents swipe!
   useEffect(() => {
     if (session?.status !== 'accepted' || !targetRoomName) return;
     let active = true;
@@ -524,17 +671,20 @@ export function ActiveCallProvider({ children }: { children: React.ReactNode }) 
     return () => clearTimeout(timeout);
   }, [isCallee, activeCallId, session?.status]);
 
-  // Global ticking call timer (keeps running when minimized or in another app!)
+  // BUG #5 FIX: Stable 1-second timer (depends on boolean hasHeldCall, NOT object ref!)
   useEffect(() => {
-    if (session?.status !== 'accepted' && !heldCall) return;
+    if (session?.status !== 'accepted' && !hasHeldCall) return;
     const timer = setInterval(() => {
       if (session?.status === 'accepted') setSeconds((s) => s + 1);
-      setHeldCall((prev) => (prev ? { ...prev, seconds: prev.seconds + 1 } : null));
+      if (hasHeldCall) {
+        setHeldCall((prev) => (prev ? { ...prev, seconds: prev.seconds + 1 } : null));
+      }
     }, 1000);
     return () => clearInterval(timer);
-  }, [session?.status, heldCall]);
+  }, [session?.status, hasHeldCall]);
 
-  // Persistent mobile notification bar entry while call is active/calling/ringing
+  // Persistent mobile notification bar + real Android Foreground Service
+  // (starts FGS with microphone type once call is accepted and mic is ready!)
   useEffect(() => {
     if (!isCallLive || !activeCallId) {
       dismissOngoingCallNotification().catch(() => {});
@@ -560,7 +710,6 @@ export function ActiveCallProvider({ children }: { children: React.ReactNode }) 
             ? `Put on hold · ${formatCallTimer(seconds)} · Tap to return`
             : `Ongoing call · ${formatCallTimer(seconds)} · Tap to return`;
 
-    // Update immediately on status change, and every 15s for connected timer
     const shouldFire =
       !session ||
       session.status !== 'accepted' ||
@@ -573,6 +722,7 @@ export function ActiveCallProvider({ children }: { children: React.ReactNode }) 
         callId: activeCallId,
         title,
         body: statusLine,
+        useForegroundService: session?.status === 'accepted' && micReady !== false,
       }).catch(() => {});
     }
   }, [
@@ -585,6 +735,7 @@ export function ActiveCallProvider({ children }: { children: React.ReactNode }) 
     isRemoteHold,
     participantCount,
     seconds,
+    micReady,
   ]);
 
   const toggleMute = useCallback(() => {
@@ -605,13 +756,18 @@ export function ActiveCallProvider({ children }: { children: React.ReactNode }) 
     });
   }, []);
 
+  // BUG #4 FIX: When holding a merged call, sync hold to BOTH call docs!
   const toggleHold = useCallback(async () => {
     if (!activeCallId || !uid || session?.status !== 'accepted') return;
     Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
     const next = !isLocalHold;
     setIsLocalHold(next);
-    await setCallHold(activeCallId, uid, next);
-  }, [activeCallId, uid, session?.status, isLocalHold]);
+    const ops = [setCallHold(activeCallId, uid, next)];
+    if (mergedSecondaryId) {
+      ops.push(setCallHold(mergedSecondaryId, uid, next));
+    }
+    await Promise.all(ops);
+  }, [activeCallId, uid, session?.status, isLocalHold, mergedSecondaryId]);
 
   const acceptActiveCall = useCallback(async () => {
     if (!activeCallId) return;
@@ -634,44 +790,60 @@ export function ActiveCallProvider({ children }: { children: React.ReactNode }) 
     setSession(null);
   }, [activeCallId, teardownEngine]);
 
-  const endActiveCall = useCallback(async (): Promise<boolean> => {
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
-    stopNativeVibration();
-    teardownEngine();
+  // BUG #10 FIX: Accepts explicitCallId so cold-start notification "End Call" ends Firestore doc!
+  const endActiveCall = useCallback(
+    async (explicitCallId?: string): Promise<boolean> => {
+      Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
+      stopNativeVibration();
+      teardownEngine();
 
-    if (activeCallId && session && session.status !== 'ended' && session.status !== 'declined') {
-      dismissCallNotification(activeCallId).catch(() => {});
-      await endCallSession(activeCallId, session.status === 'ringing' ? 'missed' : 'ended').catch(
-        () => {}
-      );
-    }
+      const primaryId = explicitCallId || activeCallId;
+      if (primaryId) {
+        dismissCallNotification(primaryId).catch(() => {});
+        if (!session || !isClosedCallStatus(session.status) || explicitCallId) {
+          await endCallSession(
+            primaryId,
+            session?.status === 'ringing' ? 'missed' : 'ended'
+          ).catch(() => {});
+        }
+      }
 
-    // Auto-resume held call if one is waiting
-    if (heldCall && uid) {
-      const resume = heldCall;
+      if (mergedSecondaryId) {
+        dismissCallNotification(mergedSecondaryId).catch(() => {});
+        await endCallSession(mergedSecondaryId, 'ended').catch(() => {});
+        setMergedSecondaryId(null);
+        setMergedSecondarySession(null);
+      }
+
+      // Auto-resume held call ONLY if we didn't hang up via cold-start notification
+      if (!explicitCallId && heldCall && !isClosedCallStatus(heldCall.call.status) && uid) {
+        const resume = heldCall;
+        setHeldCall(null);
+        setIsLocalHold(false);
+        await setCallHold(resume.call.id, uid, false);
+        setSession(resume.call);
+        setActiveCallId(resume.call.id);
+        setActiveRole(resume.role);
+        setSeconds(resume.seconds);
+        setPeerNameState(resume.peerName);
+        setPeerIdState(resume.peerId);
+        setPeerPrivateId(resume.peerPrivateId || null);
+        setRouteLabelState(resume.call.routeLabel);
+        return true;
+      }
+
+      dismissOngoingCallNotification().catch(() => {});
+      setActiveCallId(null);
+      setSession(null);
       setHeldCall(null);
+      setSeconds(0);
       setIsLocalHold(false);
-      await setCallHold(resume.call.id, uid, false);
-      setSession(resume.call);
-      setActiveCallId(resume.call.id);
-      setActiveRole(resume.role);
-      setSeconds(resume.seconds);
-      setPeerNameState(resume.peerName);
-      setPeerIdState(resume.peerId);
-      setPeerPrivateId(resume.peerPrivateId || null);
-      setRouteLabelState(resume.call.routeLabel);
-      return true;
-    }
-
-    dismissOngoingCallNotification().catch(() => {});
-    setActiveCallId(null);
-    setSession(null);
-    setSeconds(0);
-    setIsLocalHold(false);
-    setIsMuted(false);
-    setWaitingCall(null);
-    return false;
-  }, [activeCallId, session, heldCall, uid, teardownEngine]);
+      setIsMuted(false);
+      setWaitingCall(null);
+      return false;
+    },
+    [activeCallId, session, mergedSecondaryId, heldCall, uid, teardownEngine]
+  );
 
   const declineWaitingCall = useCallback(async () => {
     if (!waitingCall) return;
@@ -682,8 +854,9 @@ export function ActiveCallProvider({ children }: { children: React.ReactNode }) 
     await declineCallSession(id, 'busy').catch(() => {});
   }, [waitingCall]);
 
+  // BUG #3 FIX: Guard against stale/already-ended incoming call before putting B on hold!
   const holdAndAcceptWaiting = useCallback(async () => {
-    if (!waitingCall || !session || !uid) return;
+    if (!waitingCall || waitingCall.status !== 'ringing' || !session || !uid) return;
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
     const incoming = waitingCall;
     setWaitingCall(null);
@@ -712,7 +885,7 @@ export function ActiveCallProvider({ children }: { children: React.ReactNode }) 
   }, [waitingCall, session, uid, activeRole, peerName, currentPeerId, peerPrivateId, seconds]);
 
   const endAndAcceptWaiting = useCallback(async () => {
-    if (!waitingCall) return;
+    if (!waitingCall || waitingCall.status !== 'ringing') return;
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
     const incoming = waitingCall;
     setWaitingCall(null);
@@ -733,36 +906,6 @@ export function ActiveCallProvider({ children }: { children: React.ReactNode }) 
     setPeerPrivateId(incoming.callerPrivateId || null);
     setRouteLabelState(incoming.routeLabel);
   }, [waitingCall, activeCallId]);
-
-  const swapCalls = useCallback(async () => {
-    if (!heldCall || !session || !uid) return;
-    Haptics.impactAsync(Haptics.ImpactFeedbackStyle.Medium).catch(() => {});
-    const prevActive: HeldCallState = {
-      call: session,
-      role: activeRole,
-      peerName,
-      peerId: currentPeerId,
-      peerPrivateId: peerPrivateId || undefined,
-      seconds,
-    };
-    const nextActive = heldCall;
-
-    await Promise.all([
-      setCallHold(prevActive.call.id, uid, true),
-      setCallHold(nextActive.call.id, uid, false),
-    ]);
-
-    setHeldCall(prevActive);
-    setIsLocalHold(false);
-    setSeconds(nextActive.seconds);
-    setSession(nextActive.call);
-    setActiveCallId(nextActive.call.id);
-    setActiveRole(nextActive.role);
-    setPeerNameState(nextActive.peerName);
-    setPeerIdState(nextActive.peerId);
-    setPeerPrivateId(nextActive.peerPrivateId || null);
-    setRouteLabelState(nextActive.call.routeLabel);
-  }, [heldCall, session, uid, activeRole, peerName, currentPeerId, peerPrivateId, seconds]);
 
   const mergeCalls = useCallback(async () => {
     if (!heldCall || !session || !uid) return;
@@ -791,12 +934,15 @@ export function ActiveCallProvider({ children }: { children: React.ReactNode }) 
 
     const mergedRoomName = `gt_merge_${session.id.slice(0, 24)}`;
     const participants = Array.from(participantsMap.values());
+    const secondary = heldCall.call;
 
+    setMergedSecondaryId(secondary.id);
+    setMergedSecondarySession(secondary);
     setHeldCall(null);
     setIsLocalHold(false);
     await mergeCallsIntoConference({
       primaryCallId: session.id,
-      secondaryCallId: heldCall.call.id,
+      secondaryCallId: secondary.id,
       mergedRoomName,
       participants,
     });

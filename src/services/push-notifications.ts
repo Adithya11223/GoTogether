@@ -10,6 +10,12 @@ import { doc, getDoc, updateDoc } from 'firebase/firestore';
 import { Platform } from 'react-native';
 
 import { auth, db } from '@/config/firebase';
+import {
+  hasNativeOngoingCallService,
+  startNativeOngoingCallService,
+  stopNativeOngoingCallService,
+  updateNativeOngoingCallService,
+} from '../../modules/ongoing-call-service';
 import type { AppNotification } from '@/types/models';
 
 const SUPABASE_URL = (process.env.EXPO_PUBLIC_SUPABASE_URL?.trim() || '').replace(/\/+$/, '');
@@ -166,18 +172,45 @@ export async function setupPushNotifications(): Promise<void> {
   }
 }
 
+let ongoingServiceActive = false;
+
 /**
  * Displays or silently updates the persistent Android/iOS notification bar entry
- * while a Private ID call is running so the user can see it and return/hang up
- * from any other app or lock screen (just like WhatsApp).
+ * while a Private ID call is running.
+ * On Android APKs containing `OngoingCallService`, this runs a real Foreground Service
+ * (`stopWithTask="false"` + `foregroundServiceType="microphone"`) so calls survive
+ * swiping GoTogether away from the Recents screen!
  */
 export async function showOrUpdateOngoingCallNotification(input: {
   callId: string;
   title: string;
   body: string;
+  useForegroundService?: boolean;
 }): Promise<void> {
   if (Platform.OS === 'web') return;
   try {
+    if (Platform.OS === 'android' && hasNativeOngoingCallService && input.useForegroundService) {
+      if (!ongoingServiceActive) {
+        const started = await startNativeOngoingCallService(
+          input.title,
+          input.body,
+          input.callId
+        );
+        if (started) {
+          ongoingServiceActive = true;
+          await Notifications.dismissNotificationAsync(ONGOING_CALL_NOTIFICATION_ID).catch(() => {});
+          return;
+        }
+      } else {
+        const updated = await updateNativeOngoingCallService(
+          input.title,
+          input.body,
+          input.callId
+        );
+        if (updated) return;
+      }
+    }
+
     await setupPushNotifications();
     const perms = await Notifications.getPermissionsAsync();
     if (perms.status !== 'granted') return;
@@ -209,12 +242,16 @@ export async function showOrUpdateOngoingCallNotification(input: {
 }
 
 /**
- * Clears the persistent ongoing-call notification when the call finishes.
+ * Stops the Android Foreground Service (if running) and clears the ongoing-call notification.
  */
 export async function dismissOngoingCallNotification(): Promise<void> {
   if (Platform.OS === 'web') return;
+  ongoingServiceActive = false;
   try {
-    await Notifications.dismissNotificationAsync(ONGOING_CALL_NOTIFICATION_ID).catch(() => {});
+    await Promise.allSettled([
+      stopNativeOngoingCallService(),
+      Notifications.dismissNotificationAsync(ONGOING_CALL_NOTIFICATION_ID),
+    ]);
   } catch {
     // Non-fatal
   }
