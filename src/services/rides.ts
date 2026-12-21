@@ -259,6 +259,8 @@ export interface PopularRouteSummary {
   rideCount: number;
   hasCar: boolean;
   hasBike: boolean;
+  /** First uploaded vehicle photo URL on this route (falls back to default car/bike image in UI) */
+  photoURL?: string;
 }
 
 export async function getActiveRoutesSummary(maxRoutes = 6): Promise<PopularRouteSummary[]> {
@@ -271,6 +273,7 @@ export async function getActiveRoutesSummary(maxRoutes = 6): Promise<PopularRout
     const ride = docSnap.data() as Ride;
     const key = `${ride.origin.city.toLowerCase()}__${ride.destination.city.toLowerCase()}`;
     const existing = grouped.get(key);
+    const ridePhoto = ride.vehicleSnapshot?.photoURL?.trim() || undefined;
     if (!existing) {
       grouped.set(key, {
         originCity: ride.origin.city,
@@ -280,6 +283,7 @@ export async function getActiveRoutesSummary(maxRoutes = 6): Promise<PopularRout
         rideCount: 1,
         hasCar: ride.vehicleType === 'car',
         hasBike: ride.vehicleType === 'bike',
+        photoURL: ridePhoto,
       });
     } else {
       existing.minPrice = Math.min(existing.minPrice, ride.pricePerSeat);
@@ -288,6 +292,9 @@ export async function getActiveRoutesSummary(maxRoutes = 6): Promise<PopularRout
       existing.hasBike = existing.hasBike || ride.vehicleType === 'bike';
       if (!existing.distanceKm && ride.estimatedDistanceKm) {
         existing.distanceKm = ride.estimatedDistanceKm;
+      }
+      if (!existing.photoURL && ridePhoto) {
+        existing.photoURL = ridePhoto;
       }
     }
   }

@@ -114,17 +114,21 @@ export function RideCard({
       delayLongPress={320}
       accessibilityRole="button"
       style={({ pressed }) => [styles.card, Shadow.card, pressed && styles.pressed]}>
-      {/* Optional real vehicle cover image */}
-      {ride.vehicleSnapshot.photoURL && !coverFailed ? (
-        <View style={styles.coverWrap}>
-          <Image
-            source={{ uri: ride.vehicleSnapshot.photoURL }}
-            onError={() => setCoverFailed(true)}
-            style={styles.coverImg}
-            resizeMode="cover"
-          />
-        </View>
-      ) : null}
+      {/* Real uploaded vehicle photo, falling back to default car/bike preview */}
+      <View style={styles.coverWrap}>
+        <Image
+          source={
+            ride.vehicleSnapshot.photoURL && !coverFailed
+              ? { uri: ride.vehicleSnapshot.photoURL }
+              : isBike
+                ? require('@/assets/images/vehicle-bike.jpg')
+                : require('@/assets/images/vehicle-car.jpg')
+          }
+          onError={() => setCoverFailed(true)}
+          style={styles.coverImg}
+          resizeMode="cover"
+        />
+      </View>
 
       {/* Top Mode Badge + Price */}
       <View style={styles.topRow}>

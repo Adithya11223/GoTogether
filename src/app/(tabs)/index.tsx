@@ -69,6 +69,7 @@ export default function HomeExploreScreen() {
   } = useSearch();
 
   const [activeRoutes, setActiveRoutes] = useState<PopularRouteSummary[]>([]);
+  const [failedRoutePhotos, setFailedRoutePhotos] = useState<Set<string>>(() => new Set());
   const [routesLoading, setRoutesLoading] = useState(true);
   const [routesError, setRoutesError] = useState<unknown>(null);
   const [unreadNotifications, setUnreadNotifications] = useState(0);
@@ -388,18 +389,33 @@ export default function HomeExploreScreen() {
               horizontal
               showsHorizontalScrollIndicator={false}
               contentContainerStyle={styles.routesScroll}>
-              {activeRoutes.map((route) => (
+              {activeRoutes.map((route) => {
+                const routeKeyId = `${route.originCity}-${route.destinationCity}`;
+                const useUploadedPhoto =
+                  Boolean(route.photoURL) && !failedRoutePhotos.has(routeKeyId);
+                return (
                 <Pressable
-                  key={`${route.originCity}-${route.destinationCity}`}
+                  key={routeKeyId}
                   onPress={() => handleSelectPopularRoute(route)}
                   style={[styles.routeCard, Shadow.card]}>
                   <View style={styles.routeImageWrap}>
                     <Image
                       source={
-                        route.hasBike && !route.hasCar
-                          ? require('@/assets/images/vehicle-bike.jpg')
-                          : require('@/assets/images/vehicle-car.jpg')
+                        useUploadedPhoto
+                          ? { uri: route.photoURL! }
+                          : route.hasBike && !route.hasCar
+                            ? require('@/assets/images/vehicle-bike.jpg')
+                            : require('@/assets/images/vehicle-car.jpg')
                       }
+                      onError={() => {
+                        if (useUploadedPhoto) {
+                          setFailedRoutePhotos((prev) => {
+                            const next = new Set(prev);
+                            next.add(routeKeyId);
+                            return next;
+                          });
+                        }
+                      }}
                       style={styles.routeImage}
                       resizeMode="cover"
                     />
@@ -427,7 +443,8 @@ export default function HomeExploreScreen() {
                     </View>
                   </View>
                 </Pressable>
-              ))}
+                );
+              })}
             </ScrollView>
           )}
         </View>
