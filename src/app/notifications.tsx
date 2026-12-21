@@ -505,7 +505,7 @@ const makeStyles = (Palette: AppPalette, isDark: boolean) => StyleSheet.create({
     overflow: 'hidden',
   },
   itemCardUnread: {
-    backgroundColor: isDark ? '#1D1415' : '#FDF4F4',
+    backgroundColor: isDark ? '#141D1B' : '#F2F7F6',
     borderColor: Palette.outlineVariant,
     borderLeftWidth: 4,
     borderLeftColor: Palette.primary,

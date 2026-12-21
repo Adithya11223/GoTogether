@@ -95,11 +95,11 @@ export function RouteMapView({
   <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
   <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
   <style>
-    html, body, #map { margin: 0; padding: 0; width: 100%; height: 100%; background: #E9F0F4; font-family: -apple-system, BlinkMacSystemFont, sans-serif; }
+    html, body, #map { margin: 0; padding: 0; width: 100%; height: 100%; background: #EFEFF1; font-family: -apple-system, BlinkMacSystemFont, sans-serif; }
     .leaflet-control-attribution { font-size: 9px !important; background: rgba(255,255,255,0.75) !important; }
     .gt-pin { width: 18px; height: 18px; border-radius: 9px; border: 3px solid #FFFFFF; box-shadow: 0 2px 8px rgba(15,23,42,0.28); }
-    .gt-pin-origin { background: #FA4E53; }
-    .gt-pin-dest { background: #111113; }
+    .gt-pin-origin { background: #0F766E; }
+    .gt-pin-dest { background: #15803D; }
     .gt-label { background: rgba(255,255,255,0.95); border: 1px solid #D9E5E2; border-radius: 999px; padding: 2px 8px; font-size: 11px; font-weight: 600; color: #0F172A; white-space: nowrap; box-shadow: 0 2px 6px rgba(15,23,42,0.12); }
   </style>
 </head>

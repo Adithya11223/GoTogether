@@ -2,30 +2,30 @@
 @import "nativewind/theme";
 
 @theme {
-  /* GoTogether Studio Palette (Neutral Surfaces + Icon Coral-Red #FA4E53 / #E03A3F) */
-  --color-primary: #E03A3F;
+  /* GoTogether Safe & Trustworthy Palette (Pure Neutral + Deep Forest Emerald) */
+  --color-primary: #0F766E;
   --color-on-primary: #FFFFFF;
-  --color-primary-container: #FDF0F0;
-  --color-on-primary-container: #7A181B;
-  --color-mint-highlight: #16A34A;
+  --color-primary-container: #ECF5F3;
+  --color-on-primary-container: #0A3B36;
+  --color-mint-highlight: #15803D;
 
-  --color-amber-bike: #C27803;
+  --color-amber-bike: #B45309;
   --color-on-amber-bike: #FFFFFF;
-  --color-amber-container: #FBF4E6;
-  --color-on-amber-container: #5C3800;
+  --color-amber-container: #FAF3E7;
+  --color-on-amber-container: #5A3408;
 
   /* Surfaces & Text */
-  --color-surface: #F6F6F7;
+  --color-surface: #F7F7F8;
   --color-on-surface: #111113;
   --color-surface-card: #FFFFFF;
   --color-on-surface-card: #111113;
-  --color-surface-muted: #EFEFF2;
-  --color-on-surface-muted: #2C2C32;
-  --color-on-surface-variant: #63636B;
+  --color-surface-muted: #EFEFF1;
+  --color-on-surface-muted: #2C2C30;
+  --color-on-surface-variant: #5E5E66;
 
   /* Outlines */
   --color-outline: #D1D1D6;
-  --color-outline-variant: #E6E6EA;
+  --color-outline-variant: #E5E5EA;
 
   /* Semantic Status */
   --color-success: #15803D;
@@ -35,8 +35,8 @@
 
   --color-warning: #B45309;
   --color-on-warning: #FFFFFF;
-  --color-warning-container: #FEF7EA;
-  --color-on-warning-container: #683504;
+  --color-warning-container: #FAF3E7;
+  --color-on-warning-container: #5A3408;
 
   --color-error: #C62828;
   --color-on-error: #FFFFFF;

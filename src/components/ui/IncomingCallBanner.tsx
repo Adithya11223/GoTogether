@@ -324,8 +324,8 @@ const styles = StyleSheet.create({
     height: 132,
     borderRadius: 66,
     borderWidth: 1.5,
-    borderColor: 'rgba(250, 78, 83, 0.7)',
-    backgroundColor: 'rgba(250, 78, 83, 0.12)',
+    borderColor: 'rgba(47, 184, 156, 0.55)',
+    backgroundColor: 'rgba(47, 184, 156, 0.12)',
   },
   avatarHalo: {
     padding: 4,

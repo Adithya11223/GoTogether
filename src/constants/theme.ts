@@ -38,27 +38,27 @@ export interface AppPalette {
 }
 
 export const LightPalette: AppPalette = {
-  primary: '#E03A3F',
+  primary: '#0F766E',
   onPrimary: '#FFFFFF',
-  primaryContainer: '#FDF0F0',
-  onPrimaryContainer: '#7A181B',
-  mintHighlight: '#16A34A',
+  primaryContainer: '#ECF5F3',
+  onPrimaryContainer: '#0A3B36',
+  mintHighlight: '#15803D',
 
-  amberBike: '#C27803',
+  amberBike: '#B45309',
   onAmberBike: '#FFFFFF',
-  amberContainer: '#FBF4E6',
-  onAmberContainer: '#5C3800',
+  amberContainer: '#FAF3E7',
+  onAmberContainer: '#5A3408',
 
-  surface: '#F6F6F7',
+  surface: '#F7F7F8',
   onSurface: '#111113',
   surfaceCard: '#FFFFFF',
   onSurfaceCard: '#111113',
-  surfaceMuted: '#EFEFF2',
-  onSurfaceMuted: '#2C2C32',
-  onSurfaceVariant: '#63636B',
+  surfaceMuted: '#EFEFF1',
+  onSurfaceMuted: '#2C2C30',
+  onSurfaceVariant: '#5E5E66',
 
   outline: '#D1D1D6',
-  outlineVariant: '#E6E6EA',
+  outlineVariant: '#E5E5EA',
 
   success: '#15803D',
   onSuccess: '#FFFFFF',
@@ -67,8 +67,8 @@ export const LightPalette: AppPalette = {
 
   warning: '#B45309',
   onWarning: '#FFFFFF',
-  warningContainer: '#FEF7EA',
-  onWarningContainer: '#683504',
+  warningContainer: '#FAF3E7',
+  onWarningContainer: '#5A3408',
 
   error: '#C62828',
   onError: '#FFFFFF',
@@ -77,41 +77,41 @@ export const LightPalette: AppPalette = {
 };
 
 export const DarkPalette: AppPalette = {
-  primary: '#FA4E53',
-  onPrimary: '#FFFFFF',
-  primaryContainer: '#2C1415',
-  onPrimaryContainer: '#FFD1D2',
+  primary: '#2FB89C',
+  onPrimary: '#06241E',
+  primaryContainer: '#122623',
+  onPrimaryContainer: '#C8EFE6',
   mintHighlight: '#22C55E',
 
-  amberBike: '#E5A93C',
+  amberBike: '#E0A83E',
   onAmberBike: '#231500',
-  amberContainer: '#2A2112',
-  onAmberContainer: '#F5D99D',
+  amberContainer: '#262014',
+  onAmberContainer: '#F2D8A2',
 
-  surface: '#09090B',
-  onSurface: '#F4F4F5',
-  surfaceCard: '#141417',
-  onSurfaceCard: '#F4F4F5',
-  surfaceMuted: '#1F1F24',
-  onSurfaceMuted: '#E4E4E7',
-  onSurfaceVariant: '#9CA3AF',
+  surface: '#0B0B0D',
+  onSurface: '#F5F5F7',
+  surfaceCard: '#151518',
+  onSurfaceCard: '#F5F5F7',
+  surfaceMuted: '#202024',
+  onSurfaceMuted: '#E5E5EA',
+  onSurfaceVariant: '#9A9AA3',
 
-  outline: '#323238',
-  outlineVariant: '#232329',
+  outline: '#34343A',
+  outlineVariant: '#25252A',
 
   success: '#22C55E',
   onSuccess: '#042412',
-  successContainer: '#102618',
+  successContainer: '#11241A',
   onSuccessContainer: '#BBF7D0',
 
-  warning: '#F59E0B',
+  warning: '#E0A83E',
   onWarning: '#231500',
-  warningContainer: '#2A2112',
-  onWarningContainer: '#FDE68A',
+  warningContainer: '#262014',
+  onWarningContainer: '#F2D8A2',
 
   error: '#F87171',
   onError: '#2B0808',
-  errorContainer: '#2C1416',
+  errorContainer: '#2A1617',
   onErrorContainer: '#FECACA',
 };
 
@@ -198,9 +198,9 @@ export const Shadow = {
     elevation: 2,
   },
   cta: {
-    shadowColor: '#E03A3F',
+    shadowColor: '#0F766E',
     shadowOffset: { width: 0, height: 6 },
-    shadowOpacity: 0.2,
+    shadowOpacity: 0.18,
     shadowRadius: 14,
     elevation: 5,
   },
