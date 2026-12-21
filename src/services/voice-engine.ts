@@ -9,6 +9,7 @@ export type VoiceEngineState =
 export interface VoiceEngineCallbacks {
   onStateChange: (state: VoiceEngineState, detail?: string) => void;
   onParticipantCount?: (count: number) => void;
+  onUnexpectedDisconnect?: () => void;
 }
 
 export interface VoiceEngineController {

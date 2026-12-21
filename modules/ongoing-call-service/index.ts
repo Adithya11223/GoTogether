@@ -3,6 +3,7 @@ import { Platform } from 'react-native';
 
 interface OngoingCallServiceNative {
   isSupported: () => boolean;
+  getActiveCallId?: () => string | null;
   consumePendingEndCallId?: () => string | null;
   start: (
     title: string,
@@ -35,6 +36,15 @@ const nativeMod =
  * `OngoingCallService` (`stopWithTask="false"` + `foregroundServiceType="microphone"`).
  */
 export const hasNativeOngoingCallService = Boolean(nativeMod?.isSupported?.());
+
+export function getActiveServiceCallId(): string | null {
+  if (!nativeMod?.getActiveCallId) return null;
+  try {
+    return nativeMod.getActiveCallId() ?? null;
+  } catch {
+    return null;
+  }
+}
 
 export function consumePendingEndCallId(): string | null {
   if (!nativeMod?.consumePendingEndCallId) return null;

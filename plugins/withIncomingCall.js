@@ -15,6 +15,7 @@ module.exports = function withIncomingCall(config) {
     if (mainActivity && mainActivity.$) {
       mainActivity.$['android:showWhenLocked'] = 'true';
       mainActivity.$['android:turnScreenOn'] = 'true';
+      mainActivity.$['android:alwaysRetainTaskState'] = 'true';
     }
 
     return cfg;

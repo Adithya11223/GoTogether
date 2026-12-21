@@ -59,6 +59,7 @@ export function createVoiceEngine(callbacks: VoiceEngineCallbacks): VoiceEngineC
   let hasPeer = false;
   let isOnHold = false;
   let lastMuted = false;
+  let manualDisconnect = false;
 
   const reportAudioState = (fallbackDetail?: string) => {
     if (isOnHold) {
@@ -180,6 +181,14 @@ export function createVoiceEngine(callbacks: VoiceEngineCallbacks): VoiceEngineC
           reportAudioState();
         });
 
+        room.on(RoomEvent.Disconnected, () => {
+          if (manualDisconnect) return;
+          hasLocalMic = false;
+          hasRemoteAudio = false;
+          callbacks.onStateChange('connecting', 'Reconnecting voice...');
+          callbacks.onUnexpectedDisconnect?.();
+        });
+
         room.on(RoomEvent.MediaDevicesError, (err) => {
           callbacks.onStateChange(
             'error',
@@ -294,6 +303,7 @@ export function createVoiceEngine(callbacks: VoiceEngineCallbacks): VoiceEngineC
     },
 
     async disconnect() {
+      manualDisconnect = true;
       const room = activeRoom;
       const lk = activeLk;
       activeRoom = null;

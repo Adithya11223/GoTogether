@@ -14,6 +14,7 @@ import {
   answerCallSession,
   declineCallSession,
   endCallSession,
+  findActiveAcceptedCall,
   getCallSession,
   markCallRinging,
   mergeCallsIntoConference,
@@ -44,6 +45,7 @@ import {
 import { openVoiceCall } from '@/utils/navigation';
 import {
   consumePendingEndCallId,
+  getActiveServiceCallId,
   subscribeToNotificationEndCall,
 } from '../../modules/ongoing-call-service';
 
@@ -231,11 +233,13 @@ export function ActiveCallProvider({ children }: { children: React.ReactNode }) 
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [micReady, setMicReady] = useState<boolean | null>(null);
   const [isReattaching, setIsReattaching] = useState(false);
+  const [audioReconnectSeq, setAudioReconnectSeq] = useState(0);
 
   const voiceEngineRef = useRef<VoiceEngineController | null>(null);
   const startingCallRef = useRef(false);
   const effectiveHoldRef = useRef(false);
   const sessionRef = useRef<CallSession | null>(null);
+  const autoReattachCheckedRef = useRef<string | null>(null);
   const hasHeldCall = Boolean(heldCall);
 
   const isCallee = activeRole === 'callee';
@@ -337,62 +341,85 @@ export function ActiveCallProvider({ children }: { children: React.ReactNode }) 
       if (startingCallRef.current) return;
       startingCallRef.current = true;
 
-      // BUG #7 FIX: If already on an active call with someone else (e.g. Person B),
-      // automatically place Person B on hold before dialing Person C!
-      if (isCallLive && session && session.status === 'accepted' && !heldCall) {
-        setCallHold(session.id, user.uid, true).catch(() => {});
-        setHeldCall({
-          call: session,
-          role: activeRole,
-          peerName,
-          peerId: currentPeerId,
-          peerPrivateId: peerPrivateId || undefined,
-          seconds,
-        });
-      } else {
-        teardownEngine();
-      }
+      // Guard against dialing a duplicate call when an accepted call with this peer is already live
+      // (e.g. after reopening GoTogether from Recents before auto-reattach finishes).
+      const checkExistingAndStart = async () => {
+        try {
+          const existing = await findActiveAcceptedCall(user.uid, params.peerId).catch(() => null);
+          if (existing) {
+            const role: 'caller' | 'callee' =
+              existing.callerId === user.uid ? 'caller' : 'callee';
+            setActiveCallId(existing.id);
+            setActiveRole(role);
+            setPeerIdState(role === 'callee' ? existing.callerId : existing.calleeId);
+            setPeerNameState(role === 'callee' ? existing.callerName : existing.calleeName);
+            setPeerPrivateId(
+              (role === 'callee' ? existing.callerPrivateId : existing.calleePrivateId) || null
+            );
+            setRouteLabelState(existing.routeLabel);
+            setVehicleType(existing.vehicleType === 'bike' ? 'bike' : 'car');
+            setIsLocalHold(Boolean(existing.heldBy?.includes(user.uid)));
+            setSeconds(computeElapsedSeconds(existing.answeredAt, 0));
+            setSession(existing);
+            return;
+          }
 
-      stopNativeVibration();
-      setSession(null);
-      setActiveCallId(null);
-      setActiveRole('caller');
-      setPeerIdState(params.peerId);
-      setPeerNameState(params.peerName || 'GoTogether Member');
-      setPeerPrivateId(params.peerPrivateId || null);
-      setRouteLabelState(params.routeLabel);
-      setVehicleType(params.vehicleType === 'bike' ? 'bike' : 'car');
-      setMergedSecondaryId(null);
-      setMergedSecondarySession(null);
-      setIsMuted(false);
-      setIsSpeaker(Platform.OS === 'android');
-      setIsLocalHold(false);
-      setSeconds(0);
-      setErrorMsg(null);
-      setAudioStatus('idle');
-      setAudioDetail('');
-      setParticipantCount(1);
+          // BUG #7 FIX: If already on an active call with someone else (e.g. Person B),
+          // automatically place Person B on hold before dialing Person C!
+          if (isCallLive && session && session.status === 'accepted' && !heldCall) {
+            setCallHold(session.id, user.uid, true).catch(() => {});
+            setHeldCall({
+              call: session,
+              role: activeRole,
+              peerName,
+              peerId: currentPeerId,
+              peerPrivateId: peerPrivateId || undefined,
+              seconds,
+            });
+          } else {
+            teardownEngine();
+          }
 
-      startCallSession({
-        callerId: user.uid,
-        callerName: profile?.fullName || user.displayName || 'GoTogether Member',
-        callerPrivateId: profile?.privateId,
-        calleeId: params.peerId,
-        calleeName: params.peerName || 'GoTogether Member',
-        conversationId: params.conversationId,
-        routeLabel: params.routeLabel,
-        vehicleType: params.vehicleType === 'bike' ? 'bike' : 'car',
-      })
-        .then((created) => {
+          stopNativeVibration();
+          setSession(null);
+          setActiveCallId(null);
+          setActiveRole('caller');
+          setPeerIdState(params.peerId);
+          setPeerNameState(params.peerName || 'GoTogether Member');
+          setPeerPrivateId(params.peerPrivateId || null);
+          setRouteLabelState(params.routeLabel);
+          setVehicleType(params.vehicleType === 'bike' ? 'bike' : 'car');
+          setMergedSecondaryId(null);
+          setMergedSecondarySession(null);
+          setIsMuted(false);
+          setIsSpeaker(Platform.OS === 'android');
+          setIsLocalHold(false);
+          setSeconds(0);
+          setErrorMsg(null);
+          setAudioStatus('idle');
+          setAudioDetail('');
+          setParticipantCount(1);
+
+          const created = await startCallSession({
+            callerId: user.uid,
+            callerName: profile?.fullName || user.displayName || 'GoTogether Member',
+            callerPrivateId: profile?.privateId,
+            calleeId: params.peerId,
+            calleeName: params.peerName || 'GoTogether Member',
+            conversationId: params.conversationId,
+            routeLabel: params.routeLabel,
+            vehicleType: params.vehicleType === 'bike' ? 'bike' : 'car',
+          });
           setSession(created);
           setActiveCallId(created.id);
-        })
-        .catch((err) => {
+        } catch (err) {
           setErrorMsg(err instanceof Error ? err.message : 'Unable to start call.');
-        })
-        .finally(() => {
+        } finally {
           startingCallRef.current = false;
-        });
+        }
+      };
+
+      checkExistingAndStart();
     },
     [
       user,
@@ -564,6 +591,60 @@ export function ActiveCallProvider({ children }: { children: React.ReactNode }) 
     },
     [activeCallId, uid]
   );
+
+  // Auto-reattach to any live `accepted` call after app reopen (even via launcher icon
+  // or after Recents swipe!). Checks native ForegroundService callId first, then Firestore.
+  useEffect(() => {
+    if (!uid) {
+      autoReattachCheckedRef.current = null;
+      return;
+    }
+    if (activeCallId || startingCallRef.current) return;
+    if (autoReattachCheckedRef.current === uid) return;
+    autoReattachCheckedRef.current = uid;
+
+    let cancelled = false;
+    const restoreLiveCall = async () => {
+      try {
+        const serviceCallId = getActiveServiceCallId();
+        let docData: CallSession | null = null;
+        if (serviceCallId) {
+          const fromService = await getCallSession(serviceCallId).catch(() => null);
+          if (fromService && fromService.status === 'accepted') {
+            docData = fromService;
+          } else {
+            dismissOngoingCallNotification().catch(() => {});
+          }
+        }
+        if (!docData) {
+          docData = await findActiveAcceptedCall(uid).catch(() => null);
+        }
+        if (cancelled || !docData || sessionRef.current) return;
+
+        const role: 'caller' | 'callee' =
+          docData.callerId === uid ? 'caller' : 'callee';
+        setActiveCallId(docData.id);
+        setActiveRole(role);
+        setPeerIdState(role === 'callee' ? docData.callerId : docData.calleeId);
+        setPeerNameState(role === 'callee' ? docData.callerName : docData.calleeName);
+        setPeerPrivateId(
+          (role === 'callee' ? docData.callerPrivateId : docData.calleePrivateId) || null
+        );
+        setRouteLabelState(docData.routeLabel);
+        setVehicleType(docData.vehicleType === 'bike' ? 'bike' : 'car');
+        setIsLocalHold(Boolean(docData.heldBy?.includes(uid)));
+        setSeconds(computeElapsedSeconds(docData.answeredAt, 0));
+        setSession(docData);
+        dismissCallNotification(docData.id).catch(() => {});
+      } catch {
+        // Non-fatal
+      }
+    };
+    restoreLiveCall();
+    return () => {
+      cancelled = true;
+    };
+  }, [uid, activeCallId]);
 
   // Clean up if user signs out
   useEffect(() => {
@@ -752,6 +833,14 @@ export function ActiveCallProvider({ children }: { children: React.ReactNode }) 
       onParticipantCount: (count) => {
         if (active) setParticipantCount(count);
       },
+      onUnexpectedDisconnect: () => {
+        if (!active) return;
+        setTimeout(() => {
+          if (active && sessionRef.current?.status === 'accepted') {
+            setAudioReconnectSeq((n) => n + 1);
+          }
+        }, 1500);
+      },
     });
     voiceEngineRef.current = engine;
 
@@ -805,7 +894,7 @@ export function ActiveCallProvider({ children }: { children: React.ReactNode }) 
         voiceEngineRef.current = null;
       }
     };
-  }, [session?.status, targetRoomName]);
+  }, [session?.status, targetRoomName, audioReconnectSeq]);
 
   // Keep engine hold state synced
   useEffect(() => {

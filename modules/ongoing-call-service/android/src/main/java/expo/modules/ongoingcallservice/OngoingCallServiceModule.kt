@@ -30,6 +30,11 @@ class OngoingCallServiceModule : Module() {
       true
     }
 
+    Function("getActiveCallId") {
+      val prefs = context.getSharedPreferences(OngoingCallService.PREFS_NAME, Context.MODE_PRIVATE)
+      prefs.getString(OngoingCallService.KEY_ACTIVE_CALL_ID, null)?.takeIf { it.isNotEmpty() }
+    }
+
     Function("consumePendingEndCallId") {
       val prefs = context.getSharedPreferences(OngoingCallService.PREFS_NAME, Context.MODE_PRIVATE)
       val pending = prefs.getString(OngoingCallService.KEY_PENDING_END_CALL_ID, null)

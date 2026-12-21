@@ -31,6 +31,7 @@ import {
   sendChatMessage,
   subscribeToMessages,
 } from '@/services/chat';
+import { useActiveCall } from '@/providers/ActiveCallProvider';
 import { getRideSeatLookup, RideSeatLookup } from '@/services/rides';
 import { ChatMessage, Conversation } from '@/types/models';
 import { getFriendlyErrorMessage, logError } from '@/utils/errors';
@@ -41,6 +42,7 @@ export default function DirectMessagingScreen() {
   const styles = useMemo(() => makeStyles(Palette), [Palette]);
   const { conversationId } = useLocalSearchParams<{ conversationId?: string }>();
   const { user } = useAuth();
+  const call = useActiveCall();
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView> | null>(null);
 
   const [conversation, setConversation] = useState<Conversation | null>(null);
@@ -212,7 +214,15 @@ export default function DirectMessagingScreen() {
           </View>
 
           <Pressable
-            onPress={() =>
+            onPress={() => {
+              if (
+                otherId &&
+                ((call.isCallLive && call.peerId === otherId) ||
+                  call.heldCall?.peerId === otherId)
+              ) {
+                call.openCallScreen();
+                return;
+              }
               openVoiceCall({
                 conversationId: conversationId || '',
                 role: 'caller',
@@ -222,11 +232,38 @@ export default function DirectMessagingScreen() {
                   ? `${conversation.rideSummary.originCity} → ${conversation.rideSummary.destinationCity}`
                   : '',
                 vehicleType: conversation?.rideSummary?.vehicleType || 'car',
-              })
+              });
+            }}
+            accessibilityLabel={
+              otherId && call.isCallLive && call.peerId === otherId
+                ? 'Return to active call'
+                : 'Voice call via private ID'
             }
-            accessibilityLabel="Voice call via private ID"
-            style={styles.callBtn}>
-            <MaterialIcons name="call" size={18} color={Palette.onPrimaryContainer} />
+            style={[
+              styles.callBtn,
+              otherId &&
+                ((call.isCallLive && call.peerId === otherId) ||
+                  call.heldCall?.peerId === otherId) && {
+                  backgroundColor: '#16A34A',
+                },
+            ]}>
+            <MaterialIcons
+              name={
+                otherId &&
+                ((call.isCallLive && call.peerId === otherId) ||
+                  call.heldCall?.peerId === otherId)
+                  ? 'phone-in-talk'
+                  : 'call'
+              }
+              size={18}
+              color={
+                otherId &&
+                ((call.isCallLive && call.peerId === otherId) ||
+                  call.heldCall?.peerId === otherId)
+                  ? '#FFFFFF'
+                  : Palette.onPrimaryContainer
+              }
+            />
           </Pressable>
         </View>
 

@@ -21,6 +21,7 @@ import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { SeatPositionBadge } from '@/components/ui/SeatPositionBadge';
 import { ThemeToggleButton } from '@/components/ui/ThemeToggleButton';
 import { AppPalette, FontFamily, Radius, Shadow, Spacing } from '@/constants/theme';
+import { useActiveCall } from '@/providers/ActiveCallProvider';
 import { useAuth } from '@/providers/AuthProvider';
 import { useTheme } from '@/providers/ThemeProvider';
 import {
@@ -60,6 +61,7 @@ export default function ChatTabScreen() {
   const { colors: Palette } = useTheme();
   const styles = useMemo(() => makeStyles(Palette), [Palette]);
   const { user } = useAuth();
+  const call = useActiveCall();
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [rideSeats, setRideSeats] = useState<Record<string, RideSeatLookup>>({});
   const fetchedRideIdsRef = useRef<Set<string>>(new Set());
@@ -625,9 +627,24 @@ export default function ChatTabScreen() {
                     }),
                 },
                 {
-                  label: 'Voice Call (Private ID)',
-                  icon: 'call',
-                  onPress: () =>
+                  label:
+                    (call.isCallLive && call.peerId === peekTarget.peerId) ||
+                    call.heldCall?.peerId === peekTarget.peerId
+                      ? 'Return to Active Call'
+                      : 'Voice Call (Private ID)',
+                  icon:
+                    (call.isCallLive && call.peerId === peekTarget.peerId) ||
+                    call.heldCall?.peerId === peekTarget.peerId
+                      ? 'phone-in-talk'
+                      : 'call',
+                  onPress: () => {
+                    if (
+                      (call.isCallLive && call.peerId === peekTarget.peerId) ||
+                      call.heldCall?.peerId === peekTarget.peerId
+                    ) {
+                      call.openCallScreen();
+                      return;
+                    }
                     openVoiceCall({
                       conversationId: peekTarget.conv.id,
                       role: 'caller',
@@ -635,7 +652,8 @@ export default function ChatTabScreen() {
                       peerId: peekTarget.peerId,
                       routeLabel: peekTarget.routeTitle,
                       vehicleType: peekTarget.vehicleType,
-                    }),
+                    });
+                  },
                 },
                 {
                   label: 'View Profile',

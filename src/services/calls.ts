@@ -4,6 +4,7 @@ import {
   collection,
   doc,
   getDoc,
+  getDocs,
   onSnapshot,
   query,
   setDoc,
@@ -230,6 +231,40 @@ export async function getCallSession(callId: string): Promise<CallSession | null
   if (!db || !callId) return null;
   const snap = await getDoc(doc(db, CALLS_COLLECTION, callId));
   return snap.exists() ? (snap.data() as CallSession) : null;
+}
+
+/**
+ * Finds the user's most recent live `accepted` call (either as caller or callee),
+ * optionally scoped to a specific peer. Used to auto-reattach on app reopen after
+ * Recents swipe and to prevent creating duplicate calls to the same person.
+ */
+export async function findActiveAcceptedCall(
+  userId: string,
+  peerId?: string
+): Promise<CallSession | null> {
+  if (!db || !userId) return null;
+  const maxAgeMs = 4 * 60 * 60 * 1000; // 4 hours safety window
+  const now = Date.now();
+
+  const [asCaller, asCallee] = await Promise.all([
+    getDocs(query(collection(db, CALLS_COLLECTION), where('callerId', '==', userId))),
+    getDocs(query(collection(db, CALLS_COLLECTION), where('calleeId', '==', userId))),
+  ]);
+
+  const candidates = [...asCaller.docs, ...asCallee.docs]
+    .map((d) => d.data() as CallSession)
+    .filter((c) => {
+      if (c.status !== 'accepted') return false;
+      const ts = c.answeredAt || c.updatedAt || c.createdAt || 0;
+      if (now - ts > maxAgeMs) return false;
+      if (peerId) {
+        return c.callerId === peerId || c.calleeId === peerId;
+      }
+      return true;
+    })
+    .sort((a, b) => (b.answeredAt || b.createdAt || 0) - (a.answeredAt || a.createdAt || 0));
+
+  return candidates[0] ?? null;
 }
 
 export async function endCallSession(
