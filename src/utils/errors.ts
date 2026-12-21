@@ -62,8 +62,16 @@ export function isNetworkError(error: unknown): boolean {
   );
 }
 
+const INTERNAL_LEAK_RE =
+  /firestore|firebase|supabase|livekit|osrm|photon|edge\s*function|call-token|upload-file|send-push|security\s*rules?|requires\s+an\s+index|permission[-_ ]denied|missing\s+or\s+insufficient\s+permissions|server\s*url|blaze\s*plan|api\s*key|jwt|bucket|collection|stack\s*trace|http\s*[45]\d\d|database\s+permission|console\s*→/i;
+
+function isInternalErrorText(text: string): boolean {
+  return INTERNAL_LEAK_RE.test(text);
+}
+
 /**
- * Maps any thrown value to a concise, user-friendly message (never leaks stack traces).
+ * Maps any thrown value to a concise, user-friendly message that NEVER leaks
+ * internal providers, database structure, API keys, endpoints, or stack traces.
  */
 export function getFriendlyErrorMessage(
   error: unknown,
@@ -83,20 +91,28 @@ export function getFriendlyErrorMessage(
   if (error instanceof Error) {
     const raw = error.message.trim();
     if (!raw) return fallback;
-    // Hide raw Firebase wrapper text like "Firebase: Error (auth/invalid-credential)."
+    // Hide raw provider wrapper text like "Firebase: Error (auth/invalid-credential)."
     const parenMatch = raw.match(/\(([^)]+)\)/);
     if (parenMatch) {
       const inner = parenMatch[1].toLowerCase().trim();
       if (FIREBASE_ERROR_MAP[inner]) return FIREBASE_ERROR_MAP[inner];
     }
-    if (/^firebase:/i.test(raw) || /firestore/i.test(raw) && raw.includes('index')) {
+    const lower = raw.toLowerCase();
+    for (const [key, friendly] of Object.entries(FIREBASE_ERROR_MAP)) {
+      if (lower.includes(key)) return friendly;
+    }
+    if (lower.includes('missing or insufficient permissions')) {
+      return FIREBASE_ERROR_MAP['permission-denied'];
+    }
+    if (isInternalErrorText(raw)) {
       return fallback;
     }
     return raw.length > 180 ? `${raw.slice(0, 177)}...` : raw;
   }
 
   if (typeof error === 'string' && error.trim().length > 0) {
-    return error.trim();
+    const text = error.trim();
+    return isInternalErrorText(text) ? fallback : text;
   }
 
   return fallback;

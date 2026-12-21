@@ -16,7 +16,7 @@ const SUPABASE_PUBLISHABLE_KEY =
 export const isSupabaseStorageConfigured = Boolean(SUPABASE_URL && SUPABASE_PUBLISHABLE_KEY);
 
 const SPARK_STORAGE_MESSAGE =
-  'Cloud photo uploads require Supabase Storage setup or Firebase Blaze plan. Your profile details and rides still work normally on the free plan.';
+  'Photo uploads are temporarily unavailable right now. Please try again shortly.';
 
 function inferUploadPurpose(storagePath: string): UploadPurpose {
   const lower = storagePath.toLowerCase();
@@ -119,11 +119,9 @@ async function uploadToSupabaseEdge(params: {
 
   if (!response.ok || !payload.url) {
     if (response.status === 404) {
-      throw new Error(
-        'Upload server is almost ready! Run the Supabase deploy command in Terminal once to enable photo & ID uploads.'
-      );
+      throw new Error('Photo upload service is temporarily unavailable. Please try again shortly.');
     }
-    throw new Error(payload.error || payload.message || `Upload failed (${response.status})`);
+    throw new Error('Unable to upload file right now. Please check your image and try again.');
   }
 
   return payload.url;

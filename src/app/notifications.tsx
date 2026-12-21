@@ -128,7 +128,7 @@ export default function NotificationsScreen() {
     try {
       await markAllNotificationsRead(user.uid);
     } catch (err) {
-      Alert.alert('Error', err instanceof Error ? err.message : 'Unable to mark notifications read.');
+      Alert.alert('Error', getFriendlyErrorMessage(err, 'Unable to mark notifications read.'));
     } finally {
       setMarkingAll(false);
     }
@@ -175,7 +175,7 @@ export default function NotificationsScreen() {
             } catch (err) {
               Alert.alert(
                 'Could not clear',
-                err instanceof Error ? err.message : 'Please try again.'
+                getFriendlyErrorMessage(err, 'Unable to clear notifications. Please try again.')
               );
             } finally {
               setClearingAll(false);

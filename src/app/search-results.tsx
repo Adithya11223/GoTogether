@@ -265,8 +265,8 @@ export default function SearchResultsScreen() {
             </View>
             <Text style={styles.stateTitle}>No rides match your filters yet</Text>
             <Text style={styles.stateDesc}>
-              No hardcoded sample rides are shown here. Publish a car or bike pool ride in Firebase
-              to see live results appear immediately.
+              No live rides match these filters right now. Try adjusting your date, route, or
+              vehicle filter.
             </Text>
             <PrimaryButton
               label="Clear Filters"

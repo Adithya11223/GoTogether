@@ -164,7 +164,7 @@ export default function VoiceCallScreen() {
       if (!active) return;
       if (!tokRes.data) {
         setAudioStatus('error');
-        setAudioDetail(tokRes.error || 'Unable to fetch LiveKit call token.');
+        setAudioDetail(tokRes.error || 'Unable to connect voice audio right now. Please try again.');
         return;
       }
       await engine.connect(tokRes.data.serverUrl, tokRes.data.token);

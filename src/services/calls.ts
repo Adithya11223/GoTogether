@@ -189,7 +189,7 @@ export interface LiveKitTokenResult {
  */
 export async function requestLiveKitCallToken(roomName: string): Promise<LiveKitTokenResult> {
   if (!SUPABASE_URL || !SUPABASE_PUBLISHABLE_KEY) {
-    return { data: null, error: 'Supabase URL/key missing in app config.' };
+    return { data: null, error: 'Voice calling is temporarily unavailable. Please try again later.' };
   }
   if (!auth?.currentUser) {
     return { data: null, error: 'Sign in required to start voice audio.' };
@@ -212,11 +212,11 @@ export async function requestLiveKitCallToken(roomName: string): Promise<LiveKit
     if (!res.ok) {
       return {
         data: null,
-        error: body.error || body.message || `call-token returned HTTP ${res.status}`,
+        error: 'Unable to connect voice audio right now. Please try again.',
       };
     }
     if (!body.token || !body.serverUrl) {
-      return { data: null, error: 'call-token response missing token or serverUrl.' };
+      return { data: null, error: 'Unable to connect voice audio right now. Please try again.' };
     }
     return {
       data: {
@@ -225,10 +225,10 @@ export async function requestLiveKitCallToken(roomName: string): Promise<LiveKit
         roomName: body.roomName || roomName,
       },
     };
-  } catch (err) {
+  } catch {
     return {
       data: null,
-      error: err instanceof Error ? err.message : 'Network error requesting call token.',
+      error: 'Connection issue while starting voice call. Please check your internet.',
     };
   }
 }

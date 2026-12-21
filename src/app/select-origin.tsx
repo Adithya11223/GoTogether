@@ -387,7 +387,7 @@ export default function SelectOriginScreen() {
             <MaterialIcons name="tips-and-updates" size={18} color={Palette.primary} />
             <Text style={styles.tipText}>
               Type at least 2 letters (e.g. metro station, locality, or city) for live GPS-accurate
-              matching with no paid API key needed.
+              location matching.
             </Text>
           </View>
         ) : null}

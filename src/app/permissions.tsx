@@ -207,8 +207,8 @@ export default function PermissionsScreen() {
         <View style={styles.infoBox}>
           <MaterialIcons name="info-outline" size={18} color={Palette.onPrimaryContainer} />
           <Text style={styles.infoText}>
-            Private ID call audio uses Microphone permission inside a LiveKit development build or
-            APK. In Expo Go, live call ringing &amp; status sync work without microphone streaming.
+            Private ID call audio uses Microphone permission inside the GoTogether mobile app to
+            keep your phone number private during rides.
           </Text>
         </View>
 

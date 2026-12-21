@@ -53,27 +53,21 @@ if (isFirebaseConfigured) {
 
 export function requireAuth(): Auth {
   if (!auth) {
-    throw new Error(
-      'Firebase is not configured yet. Add your EXPO_PUBLIC_FIREBASE_* values to .env.'
-    );
+    throw new Error('Authentication service is temporarily unavailable. Please try again later.');
   }
   return auth;
 }
 
 export function requireDb(): Firestore {
   if (!db) {
-    throw new Error(
-      'Firebase is not configured yet. Add your EXPO_PUBLIC_FIREBASE_* values to .env.'
-    );
+    throw new Error('Authentication service is temporarily unavailable. Please try again later.');
   }
   return db;
 }
 
 export function requireStorage(): FirebaseStorage {
   if (!storage) {
-    throw new Error(
-      'Firebase is not configured yet. Add your EXPO_PUBLIC_FIREBASE_* values to .env.'
-    );
+    throw new Error('Authentication service is temporarily unavailable. Please try again later.');
   }
   return storage;
 }

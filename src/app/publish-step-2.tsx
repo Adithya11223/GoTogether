@@ -179,7 +179,7 @@ export default function PublishStep2Screen() {
     } catch (error) {
       Alert.alert(
         'Could not publish ride',
-        getFriendlyFirebaseError(error, 'Check your Firebase rules and try again.')
+        getFriendlyFirebaseError(error, 'Unable to publish your ride right now. Please try again.')
       );
     } finally {
       setIsPublishing(false);

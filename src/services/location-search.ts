@@ -106,7 +106,7 @@ async function searchPlacesWithPhoton(
   });
 
   if (!response.ok) {
-    throw new Error(`Place search failed (${response.status})`);
+    throw new Error('Unable to search places right now. Please try again.');
   }
 
   const data = (await response.json()) as { features?: PhotonFeature[] };
@@ -155,7 +155,7 @@ async function searchPlacesWithGoogle(
   });
 
   if (!autoRes.ok) {
-    throw new Error(`Google Places autocomplete failed (${autoRes.status})`);
+    throw new Error('Unable to search places right now. Please try again.');
   }
 
   const autoData = (await autoRes.json()) as { suggestions?: GooglePlacePrediction[] };
@@ -257,7 +257,7 @@ async function computeRouteWithOSRM(
   });
 
   if (!response.ok) {
-    throw new Error(`OSRM routing failed (${response.status})`);
+    throw new Error('Unable to calculate driving route right now. Please try again.');
   }
 
   const data = (await response.json()) as {
@@ -299,7 +299,7 @@ async function computeRouteWithGoogle(
   });
 
   if (!response.ok) {
-    throw new Error(`Google Routes failed (${response.status})`);
+    throw new Error('Unable to calculate driving route right now. Please try again.');
   }
 
   const data = (await response.json()) as {
@@ -376,7 +376,7 @@ export async function computeAlternativeRoutes(
         'User-Agent': 'GoTogetherApp/1.0 (mobile)',
       },
     });
-    if (!response.ok) throw new Error(`OSRM alternatives failed (${response.status})`);
+    if (!response.ok) throw new Error('Unable to load route options right now.');
     const data = (await response.json()) as {
       routes?: { distance?: number; duration?: number; geometry?: string; legs?: { summary?: string }[] }[];
     };
