@@ -305,6 +305,26 @@ export async function getRideById(rideId: string): Promise<Ride | null> {
 export async function publishRide(input: Omit<Ride, 'id' | 'createdAt' | 'updatedAt' | 'status'>) {
   const firestore = requireDb();
 
+  // Only Aadhaar/Govt ID AND Driving License verified members can publish rides.
+  // Passengers who only book seats do NOT need any document verification.
+  const hostSnap = await getDoc(doc(firestore, USERS_COLLECTION, input.driverId));
+  const hostData = hostSnap.exists()
+    ? (hostSnap.data() as {
+        isGovernmentIdVerified?: boolean;
+        isDriverLicenseVerified?: boolean;
+      })
+    : {};
+  const hasGovId = Boolean(hostData.isGovernmentIdVerified);
+  const hasDl = Boolean(hostData.isDriverLicenseVerified);
+  if (!hasGovId || !hasDl) {
+    const missing = [!hasGovId ? 'Government ID (Aadhaar)' : null, !hasDl ? 'Driving License' : null]
+      .filter(Boolean)
+      .join(' and ');
+    throw new Error(
+      `Verify your ${missing} before publishing a ride. Passengers booking seats do not need verification.`
+    );
+  }
+
   // Compute authoritative road-network distance & polyline when missing
   let routePolyline = input.routePolyline;
   let estimatedDistanceKm = input.estimatedDistanceKm;

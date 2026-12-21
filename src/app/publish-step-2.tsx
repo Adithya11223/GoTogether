@@ -92,6 +92,18 @@ export default function PublishStep2Screen() {
       return;
     }
 
+    if (!profile?.isGovernmentIdVerified || !profile?.isDriverLicenseVerified) {
+      Alert.alert(
+        'Verification Required',
+        'You must verify both your Government ID (Aadhaar) and Driving License before publishing a ride. Passengers booking seats do not need verification.',
+        [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Verify Now', onPress: () => router.push('/verification-status') },
+        ]
+      );
+      return;
+    }
+
     const price = Number(priceInput.replace(/[^0-9]/g, ''));
     const validation = publishRideSchema.safeParse({
       vehicleId: selectedVehicle.id,

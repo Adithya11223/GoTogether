@@ -77,13 +77,17 @@ export default function PublishSelectVehicleScreen() {
     }, [loadData])
   );
 
+  const hasGovId = Boolean(profile?.isGovernmentIdVerified);
+  const hasDl = Boolean(profile?.isDriverLicenseVerified);
+  const canPublish = hasGovId && hasDl;
+
   return (
     <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
       <ScreenHeader
         title="Publish a Ride"
         subtitle="Select which vehicle you're driving"
         rightElement={
-          profile?.isVerified ? (
+          canPublish ? (
             <View style={styles.verifiedBadge}>
               <MaterialIcons name="verified-user" size={14} color={Palette.onSuccessContainer} />
               <Text style={styles.verifiedText}>Verified</Text>
@@ -95,6 +99,31 @@ export default function PublishSelectVehicleScreen() {
       <ScrollView
         contentContainerStyle={styles.scrollContent}
         showsVerticalScrollIndicator={false}>
+        {user && !canPublish ? (
+          <Pressable
+            onPress={() => router.push('/verification-status')}
+            style={[
+              styles.addCard,
+              { backgroundColor: Palette.amberContainer, borderColor: Palette.amberBike },
+            ]}>
+            <View style={styles.addLeft}>
+              <MaterialIcons name="verified-user" size={22} color={Palette.onAmberContainer} />
+              <View style={styles.flex}>
+                <Text style={[styles.addTitle, { color: Palette.onAmberContainer }]}>
+                  Verify Aadhaar &amp; DL to Publish
+                </Text>
+                <Text style={[styles.addSub, { color: Palette.onAmberContainer }]}>
+                  {!hasGovId && !hasDl
+                    ? 'Government ID & Driving License required for hosts.'
+                    : !hasGovId
+                      ? 'Government ID (Aadhaar) verification required.'
+                      : 'Driving License verification required.'}
+                </Text>
+              </View>
+            </View>
+            <MaterialIcons name="chevron-right" size={20} color={Palette.onAmberContainer} />
+          </Pressable>
+        ) : null}
         {user ? (
           <View style={styles.memberStrip}>
             <View style={styles.memberLeft}>
@@ -264,16 +293,24 @@ export default function PublishSelectVehicleScreen() {
 
       {user ? (
         <View style={styles.footer}>
-          <PrimaryButton
-            label={
-              selectedVehicle
-                ? `Continue with ${selectedVehicle.make} ${selectedVehicle.model}`
-                : 'Select a Vehicle'
-            }
-            disabled={!selectedVehicle}
-            onPress={() => router.push('/publish-step-1')}
-            rightIcon={<MaterialIcons name="arrow-forward" size={18} color={Palette.onPrimary} />}
-          />
+          {canPublish ? (
+            <PrimaryButton
+              label={
+                selectedVehicle
+                  ? `Continue with ${selectedVehicle.make} ${selectedVehicle.model}`
+                  : 'Select a Vehicle'
+              }
+              disabled={!selectedVehicle}
+              onPress={() => router.push('/publish-step-1')}
+              rightIcon={<MaterialIcons name="arrow-forward" size={18} color={Palette.onPrimary} />}
+            />
+          ) : (
+            <PrimaryButton
+              label="Verify Aadhaar & DL to Continue"
+              onPress={() => router.push('/verification-status')}
+              rightIcon={<MaterialIcons name="verified-user" size={18} color={Palette.onPrimary} />}
+            />
+          )}
         </View>
       ) : null}
     </SafeAreaView>

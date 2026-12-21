@@ -143,6 +143,9 @@ service cloud.firestore {
         request.resource.data.pricePerSeat >= 10 &&
         isValidSeatCount(request.resource.data.vehicleType, request.resource.data.totalSeats) &&
         request.resource.data.availableSeats == request.resource.data.totalSeats &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isGovernmentIdVerified == true &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isDriverLicenseVerified == true &&
         exists(/databases/$(database)/documents/vehicles/$(request.resource.data.vehicleId)) &&
         get(/databases/$(database)/documents/vehicles/$(request.resource.data.vehicleId)).data.ownerId == request.auth.uid &&
         get(/databases/$(database)/documents/vehicles/$(request.resource.data.vehicleId)).data.type == request.resource.data.vehicleType &&
