@@ -1,6 +1,7 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import { format, formatDistanceToNow } from 'date-fns';
 import { router } from 'expo-router';
+import { openVoiceCall } from '@/utils/navigation';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Pressable,
@@ -627,16 +628,13 @@ export default function ChatTabScreen() {
                   label: 'Voice Call (Private ID)',
                   icon: 'call',
                   onPress: () =>
-                    router.push({
-                      pathname: '/voice-call',
-                      params: {
-                        conversationId: peekTarget.conv.id,
-                        role: 'caller',
-                        peerName: peekTarget.peerName,
-                        peerId: peekTarget.peerId,
-                        routeLabel: peekTarget.routeTitle,
-                        vehicleType: peekTarget.vehicleType,
-                      },
+                    openVoiceCall({
+                      conversationId: peekTarget.conv.id,
+                      role: 'caller',
+                      peerName: peekTarget.peerName,
+                      peerId: peekTarget.peerId,
+                      routeLabel: peekTarget.routeTitle,
+                      vehicleType: peekTarget.vehicleType,
                     }),
                 },
                 {

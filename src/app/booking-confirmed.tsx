@@ -1,6 +1,7 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import { format } from 'date-fns';
 import { router, useLocalSearchParams } from 'expo-router';
+import { openVoiceCall } from '@/utils/navigation';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
@@ -318,15 +319,12 @@ export default function BookingConfirmedScreen() {
             </Pressable>
             <Pressable
               onPress={() =>
-                router.push({
-                  pathname: '/voice-call',
-                  params: {
-                    role: 'caller',
-                    peerName: ride.driverSnapshot.fullName,
-                    peerId: ride.driverId,
-                    routeLabel: `${ride.origin.city} → ${ride.destination.city}`,
-                    vehicleType: ride.vehicleType,
-                  },
+                openVoiceCall({
+                  role: 'caller',
+                  peerName: ride.driverSnapshot.fullName,
+                  peerId: ride.driverId,
+                  routeLabel: `${ride.origin.city} → ${ride.destination.city}`,
+                  vehicleType: ride.vehicleType,
                 })
               }
               style={styles.callBtn}>

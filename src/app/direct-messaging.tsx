@@ -34,7 +34,7 @@ import {
 import { getRideSeatLookup, RideSeatLookup } from '@/services/rides';
 import { ChatMessage, Conversation } from '@/types/models';
 import { getFriendlyErrorMessage, logError } from '@/utils/errors';
-import { safeBack } from '@/utils/navigation';
+import { openVoiceCall, safeBack } from '@/utils/navigation';
 
 export default function DirectMessagingScreen() {
   const { colors: Palette } = useTheme();
@@ -213,18 +213,15 @@ export default function DirectMessagingScreen() {
 
           <Pressable
             onPress={() =>
-              router.push({
-                pathname: '/voice-call',
-                params: {
-                  conversationId: conversationId || '',
-                  role: 'caller',
-                  peerName,
-                  peerId: otherId || '',
-                  routeLabel: conversation?.rideSummary
-                    ? `${conversation.rideSummary.originCity} → ${conversation.rideSummary.destinationCity}`
-                    : '',
-                  vehicleType: conversation?.rideSummary?.vehicleType || 'car',
-                },
+              openVoiceCall({
+                conversationId: conversationId || '',
+                role: 'caller',
+                peerName,
+                peerId: otherId || '',
+                routeLabel: conversation?.rideSummary
+                  ? `${conversation.rideSummary.originCity} → ${conversation.rideSummary.destinationCity}`
+                  : '',
+                vehicleType: conversation?.rideSummary?.vehicleType || 'car',
               })
             }
             accessibilityLabel="Voice call via private ID"

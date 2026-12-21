@@ -1,5 +1,4 @@
 import * as Haptics from 'expo-haptics';
-import { router } from 'expo-router';
 import React, {
   createContext,
   useCallback,
@@ -42,6 +41,7 @@ import {
   startOutgoingRingtone,
   startWebRingtone,
 } from '@/utils/ringtone';
+import { openVoiceCall } from '@/utils/navigation';
 import {
   consumePendingEndCallId,
   subscribeToNotificationEndCall,
@@ -103,6 +103,8 @@ export interface OpenIncomingCallParams {
   peerPrivateId?: string;
   routeLabel?: string;
   vehicleType?: VehicleType;
+  /** Optional already-loaded Firestore session for 0ms flicker-free incoming call presentation */
+  initialSession?: CallSession;
 }
 
 interface ActiveCallContextValue {
@@ -415,8 +417,44 @@ export function ActiveCallProvider({ children }: { children: React.ReactNode }) 
 
       stopNativeVibration();
       setErrorMsg(null);
-      setIsReattaching(true);
       dismissCallNotification(params.callId).catch(() => {});
+
+      // 0ms fast-path when IncomingCallBanner already has the live Firestore doc
+      if (params.initialSession && params.initialSession.id === params.callId) {
+        const docData = params.initialSession;
+        const role: 'caller' | 'callee' =
+          uid && docData.callerId === uid ? 'caller' : 'callee';
+        if (docData.status !== 'accepted') {
+          teardownEngine();
+          setIsMuted(false);
+          setIsSpeaker(Platform.OS === 'android');
+          setIsLocalHold(false);
+          setAudioStatus('idle');
+          setAudioDetail('');
+          setParticipantCount(1);
+        } else {
+          setIsLocalHold(Boolean(uid && docData.heldBy?.includes(uid)));
+        }
+        setActiveCallId(docData.id);
+        setActiveRole(role);
+        setPeerIdState(role === 'callee' ? docData.callerId : docData.calleeId);
+        setPeerNameState(role === 'callee' ? docData.callerName : docData.calleeName);
+        setPeerPrivateId(
+          (role === 'callee' ? docData.callerPrivateId : docData.calleePrivateId) || null
+        );
+        setRouteLabelState(docData.routeLabel);
+        setVehicleType(docData.vehicleType === 'bike' ? 'bike' : 'car');
+        setSeconds(
+          docData.status === 'accepted'
+            ? computeElapsedSeconds(docData.answeredAt, 0)
+            : 0
+        );
+        setSession(docData);
+        setIsReattaching(false);
+        return;
+      }
+
+      setIsReattaching(true);
 
       // Inspect Firestore first so tapping an older/stale incoming notification
       // NEVER cuts an active call or resets its elapsed timer back to 00:01!
@@ -960,6 +998,13 @@ export function ActiveCallProvider({ children }: { children: React.ReactNode }) 
     Haptics.notificationAsync(Haptics.NotificationFeedbackType.Success).catch(() => {});
     stopNativeVibration();
     dismissCallNotification(activeCallId).catch(() => {});
+    // Optimistically switch to active call UI in-place (0ms, zero flicker)
+    const now = Date.now();
+    setSession((prev) =>
+      prev && prev.id === activeCallId
+        ? { ...prev, status: 'accepted', answeredAt: prev.answeredAt ?? now }
+        : prev
+    );
     await answerCallSession(activeCallId).catch(() => {});
   }, [activeCallId]);
 
@@ -1163,10 +1208,7 @@ export function ActiveCallProvider({ children }: { children: React.ReactNode }) 
 
   const openCallScreen = useCallback(() => {
     if (!activeCallId) return;
-    router.push({
-      pathname: '/voice-call',
-      params: { callId: activeCallId, resume: '1' },
-    });
+    openVoiceCall({ callId: activeCallId, resume: '1' });
   }, [activeCallId]);
 
   return (

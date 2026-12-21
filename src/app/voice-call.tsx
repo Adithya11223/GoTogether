@@ -9,7 +9,7 @@ import {
 } from '@/components/ui/CallScreenLayout';
 import { formatCallTimer, useActiveCall } from '@/providers/ActiveCallProvider';
 import { useAuth } from '@/providers/AuthProvider';
-import { safeBack } from '@/utils/navigation';
+import { safeBack, setVoiceCallRouteActive } from '@/utils/navigation';
 
 function formatCallId(uid?: string): string {
   if (!uid) return 'GT-PRIVATE';
@@ -46,6 +46,14 @@ export default function VoiceCallScreen() {
   const { user } = useAuth();
   const uid = user?.uid ?? null;
   const call = useActiveCall();
+
+  // Mark `/voice-call` as the single mounted instance so duplicates update in-place.
+  useEffect(() => {
+    setVoiceCallRouteActive(true);
+    return () => {
+      setVoiceCallRouteActive(false);
+    };
+  }, []);
 
   // Start outgoing, attach incoming, OR reattach seamlessly after Activity recreation!
   // Includes `uid` so cold-start taps on the notification retry once Auth finishes hydrating.

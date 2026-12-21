@@ -23,6 +23,7 @@ import {
   setupPushNotifications,
   showLocalBannerNotification,
 } from '@/services/push-notifications';
+import { openVoiceCall } from '@/utils/navigation';
 
 /**
  * Global bridge that connects GoTogether's live Firestore alerts to the
@@ -80,10 +81,7 @@ export function NotificationBridge() {
       }
 
       if (response.actionIdentifier === ONGOING_CALL_ACTION_RETURN && callId) {
-        router.push({
-          pathname: '/voice-call',
-          params: { callId, resume: '1' },
-        });
+        openVoiceCall({ callId, resume: '1' });
         return;
       }
 
@@ -98,20 +96,14 @@ export function NotificationBridge() {
         await dismissCallNotification(callId).catch(() => {});
         const existing = await getCallSession(callId).catch(() => null);
         if (existing && existing.status !== 'ringing') {
-          router.push({
-            pathname: '/voice-call',
-            params: { callId, resume: '1' },
-          });
+          openVoiceCall({ callId, resume: '1' });
           return;
         }
         await answerCallSession(callId).catch(() => {});
-        router.push({
-          pathname: '/voice-call',
-          params: {
-            ...(data.targetParams ?? {}),
-            callId,
-            role: 'callee',
-          },
+        openVoiceCall({
+          ...(data.targetParams ?? {}),
+          callId,
+          role: 'callee',
         });
         return;
       }
@@ -121,10 +113,7 @@ export function NotificationBridge() {
         await dismissCallNotification(callId).catch(() => {});
         // Always resume from Firestore state when tapping a call notification body
         // so accepted calls keep their real elapsed timer instead of resetting to 00:01.
-        router.push({
-          pathname: '/voice-call',
-          params: { callId, resume: '1' },
-        });
+        openVoiceCall({ callId, resume: '1' });
         return;
       }
 

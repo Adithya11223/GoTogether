@@ -178,7 +178,13 @@ function ThemedNavigationRoot() {
         <Stack.Screen name="boarding-verified" />
         <Stack.Screen name="direct-messaging" />
         <Stack.Screen name="chat-share-location" />
-        <Stack.Screen name="voice-call" />
+        <Stack.Screen
+          name="voice-call"
+          options={{
+            animation: 'fade',
+            gestureEnabled: false,
+          }}
+        />
         <Stack.Screen name="profile-vehicles" />
         <Stack.Screen name="verification-status" />
         <Stack.Screen name="safety-sos" />
