@@ -79,49 +79,79 @@ export async function setupPushNotifications(): Promise<void> {
 
   if (Platform.OS === 'android' && !channelsReady) {
     channelsReady = true;
-    try {
-      await Promise.all([
-        Notifications.setNotificationChannelAsync('trips', {
-          name: 'Trip & Boarding OTP Alerts',
-          importance: AndroidImportance.MAX,
-          vibrationPattern: [0, 220, 120, 220],
-          lightColor: '#0F766E',
-          lockscreenVisibility: AndroidNotificationVisibility.PUBLIC,
-          sound: 'default',
-        }),
-        Notifications.setNotificationChannelAsync('chat', {
-          name: 'Pool Chat Messages',
-          importance: AndroidImportance.HIGH,
-          vibrationPattern: [0, 160],
-          lightColor: '#0F766E',
-          lockscreenVisibility: AndroidNotificationVisibility.PUBLIC,
-          sound: 'default',
-        }),
-        Notifications.setNotificationChannelAsync('calls', {
-          name: 'Private ID Calls (Legacy)',
-          importance: AndroidImportance.MAX,
-          vibrationPattern: [0, 600, 400, 600],
-          lightColor: '#10B981',
-          lockscreenVisibility: AndroidNotificationVisibility.PUBLIC,
-          sound: 'default',
-        }),
-        Notifications.setNotificationChannelAsync('calls_ring', {
-          name: 'Incoming Private ID Calls',
-          importance: AndroidImportance.MAX,
-          vibrationPattern: [0, 750, 500, 750, 500, 750, 500, 750],
-          lightColor: '#10B981',
-          lockscreenVisibility: AndroidNotificationVisibility.PUBLIC,
-          sound: 'incoming_ringtone.wav',
-          bypassDnd: true,
-          audioAttributes: {
-            usage: AndroidAudioUsage.NOTIFICATION_RINGTONE,
-            contentType: AndroidAudioContentType.SONIFICATION,
-          },
-        }),
-      ]);
-    } catch {
-      // Ignore channel setup issues on restricted runtimes
-    }
+    await Promise.allSettled([
+      Notifications.setNotificationChannelAsync('trips', {
+        name: 'Trip & Boarding OTP Alerts',
+        importance: AndroidImportance.MAX,
+        vibrationPattern: [0, 220, 120, 220],
+        enableVibrate: true,
+        enableLights: true,
+        lightColor: '#0F766E',
+        showBadge: true,
+        lockscreenVisibility: AndroidNotificationVisibility.PUBLIC,
+        sound: 'default',
+      }),
+      Notifications.setNotificationChannelAsync('chat', {
+        name: 'Pool Chat Messages',
+        importance: AndroidImportance.HIGH,
+        vibrationPattern: [0, 160],
+        enableVibrate: true,
+        enableLights: true,
+        lightColor: '#0F766E',
+        showBadge: true,
+        lockscreenVisibility: AndroidNotificationVisibility.PUBLIC,
+        sound: 'default',
+      }),
+      Notifications.setNotificationChannelAsync('calls', {
+        name: 'Private ID Calls (Legacy)',
+        importance: AndroidImportance.MAX,
+        vibrationPattern: [0, 600, 400, 600],
+        enableVibrate: true,
+        enableLights: true,
+        lightColor: '#10B981',
+        showBadge: true,
+        lockscreenVisibility: AndroidNotificationVisibility.PUBLIC,
+        sound: 'incoming_ringtone.wav',
+      }),
+      Notifications.setNotificationChannelAsync('calls_ring', {
+        name: 'Incoming Private ID Calls',
+        importance: AndroidImportance.MAX,
+        vibrationPattern: [0, 750, 500, 750, 500, 750, 500, 750],
+        enableVibrate: true,
+        enableLights: true,
+        lightColor: '#10B981',
+        showBadge: true,
+        lockscreenVisibility: AndroidNotificationVisibility.PUBLIC,
+        sound: 'incoming_ringtone.wav',
+        bypassDnd: true,
+        audioAttributes: {
+          usage: AndroidAudioUsage.NOTIFICATION_RINGTONE,
+          contentType: AndroidAudioContentType.SONIFICATION,
+        },
+      }),
+    ]);
+  }
+}
+
+/**
+ * Dismisses any active OS incoming-call notification for a given callId once
+ * the user answers, declines, or ends the call inside the app.
+ */
+export async function dismissCallNotification(callId: string): Promise<void> {
+  if (Platform.OS === 'web' || !callId) return;
+  try {
+    const presented = await Notifications.getPresentedNotificationsAsync();
+    const matches = presented.filter((item) => {
+      const data = item.request.content.data as
+        | { targetParams?: { callId?: string } }
+        | undefined;
+      return data?.targetParams?.callId === callId;
+    });
+    await Promise.allSettled(
+      matches.map((m) => Notifications.dismissNotificationAsync(m.request.identifier))
+    );
+  } catch {
+    // Non-fatal
   }
 }
 
