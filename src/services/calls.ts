@@ -1,4 +1,6 @@
 import {
+  arrayRemove,
+  arrayUnion,
   collection,
   doc,
   onSnapshot,
@@ -10,7 +12,7 @@ import {
 
 import { auth, db, requireDb } from '@/config/firebase';
 import { createNotification } from '@/services/notifications';
-import type { CallSession, VehicleType } from '@/types/models';
+import type { CallParticipant, CallSession, VehicleType } from '@/types/models';
 import { stripUndefined } from '@/utils/firestore';
 
 const CALLS_COLLECTION = 'calls';
@@ -101,15 +103,16 @@ export function subscribeToCallSession(
 }
 
 /**
- * Listens for live incoming calls directed to the signed-in user across all app screens.
+ * Listens for ALL fresh incoming calls directed to the signed-in user.
+ * Used both globally (IncomingCallBanner) and inside `/voice-call` for Call Waiting.
  */
-export function subscribeToIncomingCalls(
+export function subscribeToAllIncomingCalls(
   userId: string,
-  onChange: (call: CallSession | null) => void,
+  onChange: (calls: CallSession[]) => void,
   onError?: (err: Error) => void
 ) {
   if (!db) {
-    onChange(null);
+    onChange([]);
     return () => {};
   }
 
@@ -129,14 +132,70 @@ export function subscribeToIncomingCalls(
           return age < 180_000 && age > -180_000;
         })
         .sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
-      onChange(fresh[0] ?? null);
+      onChange(fresh);
     },
     (err) => {
       console.warn('Incoming call listener error:', err);
       onError?.(err);
-      onChange(null);
+      onChange([]);
     }
   );
+}
+
+/**
+ * Listens for the newest live incoming call directed to the signed-in user across all app screens.
+ */
+export function subscribeToIncomingCalls(
+  userId: string,
+  onChange: (call: CallSession | null) => void,
+  onError?: (err: Error) => void
+) {
+  return subscribeToAllIncomingCalls(userId, (calls) => onChange(calls[0] ?? null), onError);
+}
+
+/**
+ * Acknowledges that the callee's device is actively ringing so the caller's UI
+ * transitions from "Calling..." to "Ringing..." just like WhatsApp.
+ */
+export async function markCallRinging(callId: string): Promise<void> {
+  if (!db || !callId) return;
+  const now = Date.now();
+  await updateDoc(doc(db, CALLS_COLLECTION, callId), {
+    calleeRingingAt: now,
+    updatedAt: now,
+  }).catch(() => {});
+}
+
+export async function setCallHold(callId: string, uid: string, held: boolean): Promise<void> {
+  if (!db || !callId || !uid) return;
+  await updateDoc(doc(db, CALLS_COLLECTION, callId), {
+    heldBy: held ? arrayUnion(uid) : arrayRemove(uid),
+    updatedAt: Date.now(),
+  }).catch(() => {});
+}
+
+/**
+ * Merges two active/held calls into a single shared LiveKit conference room.
+ * Updates both Firestore call docs so all participants auto-join the merged room.
+ */
+export async function mergeCallsIntoConference(params: {
+  primaryCallId: string;
+  secondaryCallId: string;
+  mergedRoomName: string;
+  participants: CallParticipant[];
+}): Promise<void> {
+  const firestore = requireDb();
+  const now = Date.now();
+  const payload = {
+    mergedIntoRoom: params.mergedRoomName,
+    participants: params.participants,
+    heldBy: [],
+    updatedAt: now,
+  };
+  await Promise.all([
+    updateDoc(doc(firestore, CALLS_COLLECTION, params.primaryCallId), payload),
+    updateDoc(doc(firestore, CALLS_COLLECTION, params.secondaryCallId), payload),
+  ]);
 }
 
 export async function answerCallSession(callId: string): Promise<void> {
@@ -149,11 +208,14 @@ export async function answerCallSession(callId: string): Promise<void> {
   });
 }
 
-export async function declineCallSession(callId: string): Promise<void> {
+export async function declineCallSession(
+  callId: string,
+  reason: 'declined' | 'busy' = 'declined'
+): Promise<void> {
   const firestore = requireDb();
   const now = Date.now();
   await updateDoc(doc(firestore, CALLS_COLLECTION, callId), {
-    status: 'declined',
+    status: reason,
     endedAt: now,
     updatedAt: now,
   });

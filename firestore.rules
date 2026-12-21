@@ -361,7 +361,8 @@ service cloud.firestore {
           'booking_rejected',
           'booking_cancelled',
           'otp_verified',
-          'ride_cancelled'
+          'ride_cancelled',
+          'profile_verified'
         ] &&
         request.resource.data.title is string &&
         request.resource.data.title.size() > 0 &&
@@ -378,10 +379,24 @@ service cloud.firestore {
             '/voice-call',
             '/(tabs)/profile',
             '/(tabs)/trips',
+            '/(tabs)/publish',
+            '/verification-status',
             '/manage-published-ride',
             '/booked-ride-details',
             '/notifications'
           ]
+        ) &&
+        (
+          request.resource.data.type != 'profile_verified' ||
+          (
+            request.resource.data.userId == request.auth.uid &&
+            exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+            (
+              get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isGovernmentIdVerified == true ||
+              get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isDriverLicenseVerified == true ||
+              get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isVerified == true
+            )
+          )
         ) &&
         (
           request.resource.data.type != 'chat_message' ||
@@ -472,7 +487,7 @@ service cloud.firestore {
           resource.data.callerId == request.auth.uid ||
           resource.data.calleeId == request.auth.uid
         ) &&
-        request.resource.data.status in ['ringing', 'accepted', 'declined', 'ended', 'missed'];
+        request.resource.data.status in ['ringing', 'accepted', 'declined', 'ended', 'missed', 'busy'];
       allow delete: if false;
     }
 

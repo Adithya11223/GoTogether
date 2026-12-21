@@ -6,6 +6,7 @@ import {
   doc,
   getDoc,
   getDocs,
+  onSnapshot,
   query,
   setDoc,
   updateDoc,
@@ -123,6 +124,93 @@ export async function getUserProfile(uid: string): Promise<UserProfile | null> {
     totalBookingsCancelled: publicData.totalBookingsCancelled ?? 0,
     createdAt: publicData.createdAt ?? Date.now(),
     updatedAt: publicData.updatedAt ?? Date.now(),
+  };
+}
+
+/**
+ * Subscribes in real time to a user's profile (`users/{uid}`), merging owner-only
+ * `users/{uid}/private/account` when reading the signed-in user's own profile.
+ * Immediately reflects admin verification approvals (Aadhaar / DL) without restarting.
+ */
+export function subscribeToUserProfile(
+  uid: string,
+  onChange: (profile: UserProfile | null) => void,
+  onError?: (err: Error) => void
+): () => void {
+  if (!db) {
+    onChange(null);
+    return () => {};
+  }
+
+  let latestPublic: Partial<UserProfile> | null = null;
+  let latestPrivate: PrivateUserAccount = {};
+  const isSelf = auth?.currentUser?.uid === uid;
+
+  const emit = () => {
+    if (!latestPublic) {
+      onChange(null);
+      return;
+    }
+    const pub = latestPublic;
+    const priv = latestPrivate;
+    onChange({
+      ...(pub as UserProfile),
+      uid: pub.uid ?? uid,
+      privateId: pub.privateId ?? generatePrivateId(uid),
+      fullName: pub.fullName ?? 'GoTogether Member',
+      email: isSelf ? (priv.email ?? pub.email ?? '') : '',
+      phoneNumber: isSelf ? (priv.phoneNumber ?? pub.phoneNumber) : undefined,
+      trustedContacts: isSelf ? (priv.trustedContacts ?? pub.trustedContacts) : undefined,
+      liveTripSharingEnabled: isSelf
+        ? (priv.liveTripSharingEnabled ?? pub.liveTripSharingEnabled)
+        : undefined,
+      governmentIdDocURL: isSelf
+        ? (priv.governmentIdDocURL ?? pub.governmentIdDocURL)
+        : undefined,
+      driverLicenseDocURL: isSelf
+        ? (priv.driverLicenseDocURL ?? pub.driverLicenseDocURL)
+        : undefined,
+      appSettings: isSelf ? (priv.appSettings ?? pub.appSettings) : undefined,
+      isVerified: Boolean(pub.isVerified),
+      isGovernmentIdVerified: Boolean(pub.isGovernmentIdVerified),
+      isDriverLicenseVerified: Boolean(pub.isDriverLicenseVerified),
+      rating: pub.rating ?? null,
+      ratingSum: pub.ratingSum ?? 0,
+      ratingCount: pub.ratingCount ?? 0,
+      totalRidesPublished: pub.totalRidesPublished ?? 0,
+      totalRidesCompleted: pub.totalRidesCompleted ?? 0,
+      totalBookingsCancelled: pub.totalBookingsCancelled ?? 0,
+      createdAt: pub.createdAt ?? Date.now(),
+      updatedAt: pub.updatedAt ?? Date.now(),
+    });
+  };
+
+  const unsubPublic = onSnapshot(
+    doc(db, USERS_COLLECTION, uid),
+    (snap) => {
+      latestPublic = snap.exists() ? (snap.data() as Partial<UserProfile>) : null;
+      emit();
+    },
+    (err) => onError?.(err)
+  );
+
+  let unsubPrivate = () => {};
+  if (isSelf) {
+    unsubPrivate = onSnapshot(
+      doc(db, USERS_COLLECTION, uid, PRIVATE_SUBCOLLECTION, PRIVATE_ACCOUNT_DOC),
+      (snap) => {
+        latestPrivate = snap.exists() ? (snap.data() as PrivateUserAccount) : {};
+        if (latestPublic) emit();
+      },
+      () => {
+        // Non-fatal if private sub-doc does not exist yet
+      }
+    );
+  }
+
+  return () => {
+    unsubPublic();
+    unsubPrivate();
   };
 }
 

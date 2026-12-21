@@ -315,7 +315,13 @@ export interface SafetyReport {
   createdAt: number;
 }
 
-export type CallStatus = 'ringing' | 'accepted' | 'declined' | 'ended' | 'missed';
+export type CallStatus = 'ringing' | 'accepted' | 'declined' | 'ended' | 'missed' | 'busy';
+
+export interface CallParticipant {
+  uid: string;
+  name: string;
+  privateId?: string;
+}
 
 export interface CallSession {
   id: string;
@@ -330,6 +336,14 @@ export interface CallSession {
   routeLabel?: string;
   vehicleType?: VehicleType;
   status: CallStatus;
+  /** Set automatically when the receiver's device acknowledges ringing (Calling... -> Ringing...) */
+  calleeRingingAt?: number;
+  /** UIDs that currently have this call placed on hold */
+  heldBy?: string[];
+  /** Shared LiveKit conference room name when two calls are merged */
+  mergedIntoRoom?: string;
+  /** All participants inside a merged conference call */
+  participants?: CallParticipant[];
   createdAt: number;
   answeredAt?: number;
   endedAt?: number;

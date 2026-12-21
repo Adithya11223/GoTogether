@@ -4,7 +4,7 @@ import { useEffect, useRef } from 'react';
 import { Platform } from 'react-native';
 
 import { useAuth } from '@/providers/AuthProvider';
-import { answerCallSession, declineCallSession } from '@/services/calls';
+import { answerCallSession, declineCallSession, markCallRinging } from '@/services/calls';
 import { shouldShowNotification, subscribeToNotifications } from '@/services/notifications';
 import {
   CALL_ACTION_ANSWER,
@@ -87,11 +87,23 @@ export function NotificationBridge() {
       .then((last) => handleResponse(last))
       .catch(() => {});
 
+    const recvSub = Notifications.addNotificationReceivedListener((notification) => {
+      const data = notification.request.content.data as {
+        targetParams?: { callId?: string };
+      };
+      if (data?.targetParams?.callId) {
+        markCallRinging(data.targetParams.callId).catch(() => {});
+      }
+    });
+
     const sub = Notifications.addNotificationResponseReceivedListener((response) => {
       handleResponse(response).catch(() => {});
     });
 
-    return () => sub.remove();
+    return () => {
+      recvSub.remove();
+      sub.remove();
+    };
   }, []);
 
   // Register permission + push token when user signs in

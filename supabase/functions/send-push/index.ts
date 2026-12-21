@@ -31,7 +31,9 @@ const ALLOWED_TARGET_ROUTES = new Set([
   "/(tabs)",
   "/(tabs)/trips",
   "/(tabs)/chat",
+  "/(tabs)/publish",
   "/(tabs)/profile",
+  "/verification-status",
 ]);
 
 const EXPO_TOKEN_RE = /^Expo(nent)?PushToken\[[A-Za-z0-9_-]{8,120}\]$/;

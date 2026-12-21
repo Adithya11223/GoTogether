@@ -8,6 +8,7 @@ import { useAuth } from '@/providers/AuthProvider';
 import {
   answerCallSession,
   declineCallSession,
+  markCallRinging,
   subscribeToIncomingCalls,
 } from '@/services/calls';
 import { dismissCallNotification } from '@/services/push-notifications';
@@ -46,6 +47,14 @@ export function IncomingCallBanner() {
 
   const activeIncoming = incomingCall && incomingCall.calleeId === uid ? incomingCall : null;
   const showFullScreen = Boolean(uid && activeIncoming && pathname !== '/voice-call');
+
+  // Acknowledge ringing so caller transitions from "Calling..." -> "Ringing..."
+  const activeIncomingId = activeIncoming?.id;
+  const activeAlreadyRinging = Boolean(activeIncoming?.calleeRingingAt);
+  useEffect(() => {
+    if (!showFullScreen || !activeIncomingId || activeAlreadyRinging) return;
+    markCallRinging(activeIncomingId).catch(() => {});
+  }, [showFullScreen, activeIncomingId, activeAlreadyRinging]);
 
   // Looping ringtone + vibration + haptic pulse
   useEffect(() => {

@@ -8,11 +8,13 @@ export type VoiceEngineState =
 
 export interface VoiceEngineCallbacks {
   onStateChange: (state: VoiceEngineState, detail?: string) => void;
+  onParticipantCount?: (count: number) => void;
 }
 
 export interface VoiceEngineController {
   connect: (serverUrl: string, token: string) => Promise<void>;
   setMuted: (muted: boolean) => Promise<void>;
+  setHold: (held: boolean) => Promise<void>;
   setSpeaker: (speaker: boolean) => Promise<void>;
   disconnect: () => Promise<void>;
 }
@@ -30,6 +32,7 @@ export function createVoiceEngine(callbacks: VoiceEngineCallbacks): VoiceEngineC
       );
     },
     async setMuted() {},
+    async setHold() {},
     async setSpeaker() {},
     async disconnect() {},
   };

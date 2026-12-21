@@ -51,6 +51,13 @@ function getVisuals(type: string, category: AppNotification['category'], Palette
       color: Palette.error,
     };
   }
+  if (type === 'profile_verified') {
+    return {
+      icon: 'verified-user' as const,
+      bg: Palette.successContainer,
+      color: Palette.onSuccessContainer,
+    };
+  }
   if (type === 'otp_verified' || type === 'booking_confirmed' || type === 'ride_completed') {
     return {
       icon: 'check-circle' as const,

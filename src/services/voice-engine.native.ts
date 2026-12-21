@@ -57,10 +57,22 @@ export function createVoiceEngine(callbacks: VoiceEngineCallbacks): VoiceEngineC
   let hasLocalMic = false;
   let hasRemoteAudio = false;
   let hasPeer = false;
+  let isOnHold = false;
+  let lastMuted = false;
 
   const reportAudioState = (fallbackDetail?: string) => {
+    if (isOnHold) {
+      callbacks.onStateChange('connected', 'Call on hold • Audio paused');
+      return;
+    }
+    const peerCount = activeRoom?.remoteParticipants.size ?? (hasPeer ? 1 : 0);
+    callbacks.onParticipantCount?.(peerCount + 1);
     if (hasLocalMic && hasRemoteAudio) {
-      callbacks.onStateChange('peer_joined', 'Two-way voice live • Mic & speaker active');
+      const label =
+        peerCount > 1
+          ? `Conference live • ${peerCount + 1} people on call`
+          : 'Two-way voice live • Mic & speaker active';
+      callbacks.onStateChange('peer_joined', label);
     } else if (hasLocalMic && hasPeer) {
       callbacks.onStateChange('connected', 'Mic live • Waiting for peer audio track...');
     } else if (hasLocalMic) {
@@ -236,12 +248,32 @@ export function createVoiceEngine(callbacks: VoiceEngineCallbacks): VoiceEngineC
     },
 
     async setMuted(muted: boolean) {
+      lastMuted = muted;
       if (!activeRoom) return;
       try {
-        await activeRoom.localParticipant.setMicrophoneEnabled(!muted);
+        await activeRoom.localParticipant.setMicrophoneEnabled(!muted && !isOnHold);
       } catch {
         // Ignore if already disconnected
       }
+    },
+
+    async setHold(held: boolean) {
+      isOnHold = held;
+      if (activeLk && sessionStarted) {
+        try {
+          await activeLk.AudioSession.setDefaultRemoteAudioTrackVolume?.(held ? 0.0 : 1.0);
+        } catch {
+          // Ignore if device doesn't support volume scaling
+        }
+      }
+      if (activeRoom) {
+        try {
+          await activeRoom.localParticipant.setMicrophoneEnabled(!held && !lastMuted);
+        } catch {
+          // Ignore if disconnected
+        }
+      }
+      reportAudioState();
     },
 
     async setSpeaker(speaker: boolean) {
