@@ -282,8 +282,8 @@ export default function SelectOriginScreen() {
               }}
               placeholder={
                 isDestination
-                  ? 'Search destination city, area, or landmark'
-                  : 'Search city, metro, or pickup point'
+                  ? 'Search city, village, mandal, or landmark'
+                  : 'Search city, village, mandal, or PIN code'
               }
               placeholderTextColor={Palette.onSurfaceVariant}
               autoFocus
@@ -379,7 +379,7 @@ export default function SelectOriginScreen() {
                         <Text style={styles.listTitle} numberOfLines={1}>
                           {point.name}
                         </Text>
-                        <Text style={styles.listSub} numberOfLines={1}>
+                        <Text style={styles.listSub} numberOfLines={2}>
                           {point.address}
                         </Text>
                       </View>
@@ -429,8 +429,8 @@ export default function SelectOriginScreen() {
           <View style={styles.tipCard}>
             <MaterialIcons name="tips-and-updates" size={18} color={Palette.primary} />
             <Text style={styles.tipText}>
-              Type at least 2 letters (e.g. metro station, locality, or city) for live GPS-accurate
-              location matching.
+              Type at least 2 letters for any city, village, mandal, hamlet, landmark, or PIN code
+              with exact road-level GPS matching.
             </Text>
           </View>
         ) : null}

@@ -93,12 +93,12 @@ async function searchPlacesWithPhoton(
   signal?: AbortSignal,
   bias?: { latitude: number; longitude: number }
 ): Promise<LocationPoint[]> {
-  // Bias around user's real GPS position when available, otherwise India center
+  // Restrict to India bounding box and bias around user's real GPS position when available
   const lat = bias ? bias.latitude : 20.5937;
   const lon = bias ? bias.longitude : 78.9629;
   const url = `https://photon.komoot.io/api/?q=${encodeURIComponent(
     query
-  )}&lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}&limit=8&lang=en`;
+  )}&lat=${lat.toFixed(4)}&lon=${lon.toFixed(4)}&bbox=68.1,6.5,97.4,35.7&limit=10&lang=en`;
 
   const response = await fetch(url, {
     signal,
@@ -122,15 +122,28 @@ async function searchPlacesWithPhoton(
       if (!coords || coords.length < 2 || !props) return null;
 
       const [longitude, latitude] = coords;
-      const city = props.city || props.town || props.village || props.county || props.name || '';
-      const name = props.name || props.street || city;
-      const addressParts = [props.street, props.district, city, props.state, props.country]
+      const propsExt = props as PhotonFeature['properties'] & {
+        locality?: string;
+        postcode?: string;
+        county?: string;
+      };
+      const villageOrTown =
+        props.city || props.town || props.village || propsExt.locality || propsExt.county || props.name || '';
+      const name = props.name || props.street || props.village || villageOrTown;
+      const addressParts = [
+        props.street,
+        props.district,
+        props.village && props.village !== name ? props.village : undefined,
+        villageOrTown && villageOrTown !== name ? villageOrTown : undefined,
+        props.state,
+        propsExt.postcode,
+      ]
         .filter((part): part is string => Boolean(part))
         .filter((part, index, arr) => arr.indexOf(part) === index);
 
       return buildLocationPoint({
         name,
-        city,
+        city: villageOrTown || name,
         address: addressParts.join(', ') || name,
         latitude,
         longitude,
@@ -146,7 +159,7 @@ async function searchPlacesWithNominatim(
 ): Promise<LocationPoint[]> {
   const url = `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(
     query
-  )}&format=json&addressdetails=1&countrycodes=in&limit=6&accept-language=en`;
+  )}&format=json&addressdetails=1&countrycodes=in&limit=8&accept-language=en`;
   const response = await fetch(url, {
     signal,
     headers: {
@@ -165,10 +178,16 @@ async function searchPlacesWithNominatim(
       city?: string;
       town?: string;
       village?: string;
+      hamlet?: string;
+      isolated_dwelling?: string;
+      locality?: string;
+      neighbourhood?: string;
       suburb?: string;
+      municipality?: string;
       county?: string;
       state_district?: string;
       state?: string;
+      postcode?: string;
       road?: string;
     };
   }[];
@@ -179,13 +198,37 @@ async function searchPlacesWithNominatim(
       const longitude = Number(r.lon);
       if (!Number.isFinite(latitude) || !Number.isFinite(longitude)) return null;
       const addr = r.address ?? {};
+      const village =
+        addr.hamlet ||
+        addr.village ||
+        addr.isolated_dwelling ||
+        addr.locality ||
+        addr.neighbourhood ||
+        addr.suburb;
       const city =
-        addr.city || addr.town || addr.village || addr.county || addr.state_district || '';
-      const name = r.name || addr.suburb || addr.road || city || 'Selected Place';
+        addr.city ||
+        addr.town ||
+        village ||
+        addr.municipality ||
+        addr.county ||
+        addr.state_district ||
+        '';
+      const name = r.name || village || addr.road || city || 'Selected Place';
+      const addressParts = [
+        addr.road && addr.road !== name ? addr.road : undefined,
+        village && village !== name ? village : undefined,
+        addr.county && addr.county !== name ? addr.county : undefined,
+        addr.state_district && addr.state_district !== addr.county ? addr.state_district : undefined,
+        addr.state,
+        addr.postcode,
+      ]
+        .filter((part): part is string => Boolean(part))
+        .filter((part, index, arr) => arr.indexOf(part) === index);
+
       return buildLocationPoint({
         name,
         city: city || name,
-        address: r.display_name || name,
+        address: addressParts.join(', ') || r.display_name || name,
         latitude,
         longitude,
         placeId: r.place_id ? `nom:${r.place_id}` : undefined,
@@ -271,8 +314,10 @@ async function searchPlacesWithGoogle(
 }
 
 /**
- * Accurate place autocomplete with exact coordinates, optional live GPS bias,
- * and automatic Nominatim fallback for precise Indian streets/landmarks/PIN codes.
+ * Accurate place autocomplete covering cities, towns, villages, hamlets, mandals,
+ * PIN codes, and landmarks across India.
+ * Merges Photon (India bbox + GPS bias) and Nominatim (`countrycodes=in`) in parallel
+ * so small Indian villages never get buried behind unrelated results.
  */
 export async function searchPlaces(
   rawQuery: string,
@@ -295,21 +340,49 @@ export async function searchPlaces(
       results = await searchPlacesWithPhoton(query, signal, bias);
     }
   } else {
-    results = await searchPlacesWithPhoton(query, signal, bias);
-    if (results.length < 2) {
-      const extra = await searchPlacesWithNominatim(query, signal).catch(() => []);
-      const seen = new Set(results.map((r) => `${r.latitude.toFixed(3)},${r.longitude.toFixed(3)}`));
-      for (const item of extra) {
+    const [photonSettled, nomSettled] = await Promise.allSettled([
+      searchPlacesWithPhoton(query, signal, bias),
+      searchPlacesWithNominatim(query, signal),
+    ]);
+
+    const merged: LocationPoint[] = [];
+    const seen = new Set<string>();
+    const addUnique = (items: LocationPoint[]) => {
+      for (const item of items) {
+        // Dedupe places within ~110 m of each other
         const key = `${item.latitude.toFixed(3)},${item.longitude.toFixed(3)}`;
-        if (!seen.has(key)) {
-          seen.add(key);
-          results.push(item);
-        }
+        if (seen.has(key)) continue;
+        seen.add(key);
+        merged.push(item);
       }
-    }
+    };
+
+    if (photonSettled.status === 'fulfilled') addUnique(photonSettled.value);
+    if (nomSettled.status === 'fulfilled') addUnique(nomSettled.value);
+
+    const lowerQ = query.toLowerCase();
+    const isInIndia = (pt: LocationPoint) =>
+      pt.latitude >= 6.4 && pt.latitude <= 37.2 && pt.longitude >= 68.0 && pt.longitude <= 97.6;
+    const indiaOnly = merged.filter(isInIndia);
+    const pool = indiaOnly.length > 0 ? indiaOnly : merged;
+
+    // Prioritize exact/prefix village name matches, then proximity to user's GPS
+    pool.sort((a, b) => {
+      const aExact = a.name.toLowerCase() === lowerQ ? 0 : a.name.toLowerCase().startsWith(lowerQ) ? 1 : 2;
+      const bExact = b.name.toLowerCase() === lowerQ ? 0 : b.name.toLowerCase().startsWith(lowerQ) ? 1 : 2;
+      if (aExact !== bExact) return aExact - bExact;
+      if (bias) {
+        return distanceBetweenKm(bias, a) - distanceBetweenKm(bias, b);
+      }
+      return 0;
+    });
+
+    results = pool.slice(0, 10);
   }
 
-  placeCache.set(cacheKey, results);
+  if (results.length > 0) {
+    placeCache.set(cacheKey, results);
+  }
   return results;
 }
 
