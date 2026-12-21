@@ -121,6 +121,9 @@ service cloud.firestore {
       allow read: if isSignedIn();
       allow create: if isSignedIn() &&
         request.resource.data.ownerId == request.auth.uid &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isGovernmentIdVerified == true &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isDriverLicenseVerified == true &&
         isValidSeatCount(request.resource.data.type, request.resource.data.maxSeats);
       allow update: if isSignedIn() &&
         resource.data.ownerId == request.auth.uid &&

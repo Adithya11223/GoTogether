@@ -48,7 +48,10 @@ export default function AddVehicleScreen() {
   const playSaved = useAppSound('itemSaved');
   const { vehicleId } = useLocalSearchParams<{ vehicleId?: string }>();
   const isEditing = Boolean(vehicleId);
-  const { user } = useAuth();
+  const { user, profile } = useAuth();
+  const hasGovId = Boolean(profile?.isGovernmentIdVerified);
+  const hasDl = Boolean(profile?.isDriverLicenseVerified);
+  const canAddVehicle = hasGovId && hasDl;
   const { setSelectedVehicle } = usePublish();
 
   const [vehicleType, setVehicleType] = useState<VehicleType>('car');
@@ -135,6 +138,18 @@ export default function AddVehicleScreen() {
         { text: 'Sign In', onPress: () => router.push('/login') },
         { text: 'Cancel', style: 'cancel' },
       ]);
+      return;
+    }
+
+    if (!isEditing && !canAddVehicle) {
+      Alert.alert(
+        'Verification Required',
+        'Verify both your Government ID (Aadhaar) and Driving License before adding a vehicle.',
+        [
+          { text: 'Cancel', style: 'cancel' },
+          { text: 'Verify Now', onPress: () => router.push('/verification-status') },
+        ]
+      );
       return;
     }
 
@@ -239,6 +254,134 @@ export default function AddVehicleScreen() {
         <ScreenHeader title="Edit Vehicle" subtitle="Loading saved details..." />
         <View style={[styles.flex, { alignItems: 'center', justifyContent: 'center' }]}>
           <ActivityIndicator size="large" color={Palette.primary} />
+        </View>
+      </SafeAreaView>
+    );
+  }
+
+  if (!isEditing && user && !canAddVehicle) {
+    return (
+      <SafeAreaView style={styles.safeArea} edges={['top', 'bottom']}>
+        <ScreenHeader title="Add Vehicle" subtitle="Verification required" />
+        <View
+          style={{
+            flex: 1,
+            paddingHorizontal: Spacing.pageX,
+            paddingTop: Spacing.xl,
+          }}>
+          <View
+            style={[
+              Shadow.card,
+              {
+                backgroundColor: Palette.surfaceCard,
+                borderRadius: Radius.xl,
+                borderWidth: 1,
+                borderColor: Palette.outlineVariant,
+                padding: Spacing.xl,
+                alignItems: 'center',
+                gap: Spacing.md,
+              },
+            ]}>
+            <View
+              style={{
+                width: 60,
+                height: 60,
+                borderRadius: 30,
+                backgroundColor: Palette.amberContainer,
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}>
+              <MaterialIcons name="verified-user" size={30} color={Palette.onAmberContainer} />
+            </View>
+            <Text
+              style={{
+                fontFamily: FontFamily.bold,
+                fontSize: 18,
+                color: Palette.onSurface,
+                textAlign: 'center',
+              }}>
+              Verify Profile to Add a Vehicle
+            </Text>
+            <Text
+              style={{
+                fontFamily: FontFamily.regular,
+                fontSize: 14,
+                lineHeight: 20,
+                color: Palette.onSurfaceVariant,
+                textAlign: 'center',
+              }}>
+              Hosts must verify both Government ID (Aadhaar) and Driving License before registering
+              a vehicle. Passengers booking seats do not need any documents.
+            </Text>
+
+            <View
+              style={{
+                alignSelf: 'stretch',
+                borderRadius: Radius.lg,
+                backgroundColor: Palette.surfaceMuted,
+                borderWidth: 1,
+                borderColor: Palette.outlineVariant,
+                padding: Spacing.md,
+                gap: Spacing.sm,
+              }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.sm }}>
+                <MaterialIcons
+                  name={hasGovId ? 'check-circle' : 'schedule'}
+                  size={20}
+                  color={hasGovId ? Palette.success : Palette.amberBike}
+                />
+                <Text
+                  style={{
+                    flex: 1,
+                    fontFamily: FontFamily.semiBold,
+                    fontSize: 13,
+                    color: Palette.onSurface,
+                  }}>
+                  Government ID (Aadhaar)
+                </Text>
+                <Text
+                  style={{
+                    fontFamily: FontFamily.semiBold,
+                    fontSize: 11,
+                    color: hasGovId ? Palette.onSuccessContainer : Palette.onAmberContainer,
+                  }}>
+                  {hasGovId ? 'Verified' : 'Required'}
+                </Text>
+              </View>
+              <View style={{ height: 1, backgroundColor: Palette.outlineVariant }} />
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: Spacing.sm }}>
+                <MaterialIcons
+                  name={hasDl ? 'check-circle' : 'schedule'}
+                  size={20}
+                  color={hasDl ? Palette.success : Palette.amberBike}
+                />
+                <Text
+                  style={{
+                    flex: 1,
+                    fontFamily: FontFamily.semiBold,
+                    fontSize: 13,
+                    color: Palette.onSurface,
+                  }}>
+                  Driving License (DL)
+                </Text>
+                <Text
+                  style={{
+                    fontFamily: FontFamily.semiBold,
+                    fontSize: 11,
+                    color: hasDl ? Palette.onSuccessContainer : Palette.onAmberContainer,
+                  }}>
+                  {hasDl ? 'Verified' : 'Required'}
+                </Text>
+              </View>
+            </View>
+
+            <PrimaryButton
+              label="Verify Documents Now"
+              onPress={() => router.push('/verification-status')}
+              style={{ alignSelf: 'stretch' }}
+              rightIcon={<MaterialIcons name="arrow-forward" size={18} color={Palette.onPrimary} />}
+            />
+          </View>
         </View>
       </SafeAreaView>
     );

@@ -27,7 +27,10 @@ import { getFriendlyErrorMessage, logError } from '@/utils/errors';
 export default function ProfileVehiclesScreen() {
   const { colors: Palette } = useTheme();
   const styles = useMemo(() => makeStyles(Palette), [Palette]);
-  const { user } = useAuth();
+  const { user, profile } = useAuth();
+  const hasGovId = Boolean(profile?.isGovernmentIdVerified);
+  const hasDl = Boolean(profile?.isDriverLicenseVerified);
+  const canAddVehicle = hasGovId && hasDl;
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [isLoading, setIsLoading] = useState(Boolean(user));
   const [loadError, setLoadError] = useState<unknown>(null);
@@ -92,6 +95,39 @@ export default function ProfileVehiclesScreen() {
       />
 
       <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
+        {user && !canAddVehicle ? (
+          <Pressable
+            onPress={() => router.push('/verification-status')}
+            style={[
+              styles.card,
+              { backgroundColor: Palette.amberContainer, borderColor: Palette.amberBike },
+            ]}>
+            <MaterialIcons name="verified-user" size={22} color={Palette.onAmberContainer} />
+            <View style={styles.flex}>
+              <Text
+                style={{
+                  fontFamily: FontFamily.semiBold,
+                  fontSize: 13,
+                  color: Palette.onAmberContainer,
+                }}>
+                Verify Aadhaar &amp; DL to add a vehicle
+              </Text>
+              <Text
+                style={{
+                  fontFamily: FontFamily.regular,
+                  fontSize: 12,
+                  color: Palette.onAmberContainer,
+                }}>
+                {!hasGovId && !hasDl
+                  ? 'Government ID & Driving License required.'
+                  : !hasGovId
+                    ? 'Government ID (Aadhaar) verification required.'
+                    : 'Driving License verification required.'}
+              </Text>
+            </View>
+            <MaterialIcons name="chevron-right" size={20} color={Palette.onAmberContainer} />
+          </Pressable>
+        ) : null}
         {isLoading ? (
           <View style={{ gap: Spacing.md }}>
             <GoTogetherLoader variant="inline" label="Loading your garage..." />
@@ -189,11 +225,19 @@ export default function ProfileVehiclesScreen() {
       </ScrollView>
 
       <View style={styles.footer}>
-        <PrimaryButton
-          label="Add Vehicle"
-          onPress={() => router.push('/add-vehicle')}
-          leftIcon={<MaterialIcons name="add" size={20} color={Palette.onPrimary} />}
-        />
+        {canAddVehicle ? (
+          <PrimaryButton
+            label="Add Vehicle"
+            onPress={() => router.push('/add-vehicle')}
+            leftIcon={<MaterialIcons name="add" size={20} color={Palette.onPrimary} />}
+          />
+        ) : (
+          <PrimaryButton
+            label="Verify Aadhaar & DL to Add Vehicle"
+            onPress={() => router.push('/verification-status')}
+            leftIcon={<MaterialIcons name="verified-user" size={20} color={Palette.onPrimary} />}
+          />
+        )}
       </View>
     </SafeAreaView>
   );

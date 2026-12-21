@@ -296,6 +296,26 @@ export async function getUserVehicles(ownerId: string): Promise<Vehicle[]> {
 
 export async function addVehicle(input: Omit<Vehicle, 'id' | 'createdAt'>): Promise<Vehicle> {
   const firestore = requireDb();
+
+  // Only Aadhaar/Govt ID AND Driving License verified members can register vehicles
+  const ownerSnap = await getDoc(doc(firestore, USERS_COLLECTION, input.ownerId));
+  const ownerData = ownerSnap.exists()
+    ? (ownerSnap.data() as {
+        isGovernmentIdVerified?: boolean;
+        isDriverLicenseVerified?: boolean;
+      })
+    : {};
+  const hasGovId = Boolean(ownerData.isGovernmentIdVerified);
+  const hasDl = Boolean(ownerData.isDriverLicenseVerified);
+  if (!hasGovId || !hasDl) {
+    const missing = [!hasGovId ? 'Government ID (Aadhaar)' : null, !hasDl ? 'Driving License' : null]
+      .filter(Boolean)
+      .join(' and ');
+    throw new Error(
+      `Verify your ${missing} before adding a vehicle. Passengers booking seats do not need verification.`
+    );
+  }
+
   const ref = doc(collection(firestore, VEHICLES_COLLECTION));
   const vehicle: Vehicle = {
     ...input,
