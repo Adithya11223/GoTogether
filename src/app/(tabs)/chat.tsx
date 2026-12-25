@@ -1,7 +1,6 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import { format, formatDistanceToNow } from 'date-fns';
 import { router } from 'expo-router';
-import { openVoiceCall } from '@/utils/navigation';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Pressable,
@@ -21,7 +20,6 @@ import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { SeatPositionBadge } from '@/components/ui/SeatPositionBadge';
 import { ThemeToggleButton } from '@/components/ui/ThemeToggleButton';
 import { AppPalette, FontFamily, Radius, Shadow, Spacing } from '@/constants/theme';
-import { useActiveCall } from '@/providers/ActiveCallProvider';
 import { useAuth } from '@/providers/AuthProvider';
 import { useTheme } from '@/providers/ThemeProvider';
 import {
@@ -33,6 +31,7 @@ import { getRideSeatLookup, RideSeatLookup } from '@/services/rides';
 import { ChatMessage, Conversation } from '@/types/models';
 import { logError } from '@/utils/errors';
 import { hapticMedium } from '@/utils/haptics';
+import { openPhoneDialer } from '@/utils/phone';
 
 function formatCompactTime(ts: number): string {
   const diffMin = Math.floor((Date.now() - ts) / 60_000);
@@ -61,7 +60,6 @@ export default function ChatTabScreen() {
   const { colors: Palette } = useTheme();
   const styles = useMemo(() => makeStyles(Palette), [Palette]);
   const { user } = useAuth();
-  const call = useActiveCall();
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [rideSeats, setRideSeats] = useState<Record<string, RideSeatLookup>>({});
   const fetchedRideIdsRef = useRef<Set<string>>(new Set());
@@ -199,7 +197,7 @@ export default function ChatTabScreen() {
       <View style={[styles.header, { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }]}>
         <View style={{ flex: 1, minWidth: 0, gap: 2 }}>
           <Text style={styles.title}>Messages</Text>
-          <BrandText style={styles.subtitle}>Private GoTogether ID chats by ride</BrandText>
+          <BrandText style={styles.subtitle}>Coordinate pickups &amp; rides</BrandText>
         </View>
         <ThemeToggleButton size={38} />
       </View>
@@ -212,8 +210,7 @@ export default function ChatTabScreen() {
             </View>
             <Text style={styles.emptyTitle}>Sign in to chat</Text>
             <Text style={styles.emptyDesc}>
-              Coordinate pickup gates and share live pins privately without exposing your phone
-              number.
+              Coordinate pickup gates, share live pins, and call directly from your phone.
             </Text>
             <PrimaryButton
               label="Sign In"
@@ -627,32 +624,13 @@ export default function ChatTabScreen() {
                     }),
                 },
                 {
-                  label:
-                    (call.isCallLive && call.peerId === peekTarget.peerId) ||
-                    call.heldCall?.peerId === peekTarget.peerId
-                      ? 'Return to Active Call'
-                      : 'Voice Call (Private ID)',
-                  icon:
-                    (call.isCallLive && call.peerId === peekTarget.peerId) ||
-                    call.heldCall?.peerId === peekTarget.peerId
-                      ? 'phone-in-talk'
-                      : 'call',
+                  label: 'Call',
+                  icon: 'call',
                   onPress: () => {
-                    if (
-                      (call.isCallLive && call.peerId === peekTarget.peerId) ||
-                      call.heldCall?.peerId === peekTarget.peerId
-                    ) {
-                      call.openCallScreen();
-                      return;
-                    }
-                    openVoiceCall({
-                      conversationId: peekTarget.conv.id,
-                      role: 'caller',
-                      peerName: peekTarget.peerName,
-                      peerId: peekTarget.peerId,
-                      routeLabel: peekTarget.routeTitle,
-                      vehicleType: peekTarget.vehicleType,
-                    });
+                    openPhoneDialer(
+                      peekTarget.conv.participantPhones?.[peekTarget.peerId],
+                      peekTarget.peerName
+                    );
                   },
                 },
                 {

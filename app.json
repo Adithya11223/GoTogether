@@ -25,37 +25,10 @@
         "android.permission.ACCESS_COARSE_LOCATION",
         "android.permission.ACCESS_FINE_LOCATION",
         "android.permission.CAMERA",
-        "android.permission.RECORD_AUDIO",
-        "android.permission.MODIFY_AUDIO_SETTINGS",
         "android.permission.POST_NOTIFICATIONS",
         "android.permission.ACCESS_NETWORK_STATE",
         "android.permission.INTERNET",
-        "android.permission.SYSTEM_ALERT_WINDOW",
-        "android.permission.WAKE_LOCK",
-        "android.permission.BLUETOOTH",
-        "android.permission.BLUETOOTH_CONNECT",
-        "android.permission.FOREGROUND_SERVICE",
-        "android.permission.FOREGROUND_SERVICE_MICROPHONE",
-        "android.permission.VIBRATE",
-        "android.permission.USE_FULL_SCREEN_INTENT",
-        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
-        "android.permission.ACCESS_COARSE_LOCATION",
-        "android.permission.ACCESS_FINE_LOCATION",
-        "android.permission.CAMERA",
-        "android.permission.RECORD_AUDIO",
-        "android.permission.MODIFY_AUDIO_SETTINGS",
-        "android.permission.POST_NOTIFICATIONS",
-        "android.permission.ACCESS_NETWORK_STATE",
-        "android.permission.INTERNET",
-        "android.permission.SYSTEM_ALERT_WINDOW",
-        "android.permission.WAKE_LOCK",
-        "android.permission.BLUETOOTH",
-        "android.permission.BLUETOOTH_CONNECT",
-        "android.permission.FOREGROUND_SERVICE",
-        "android.permission.FOREGROUND_SERVICE_MICROPHONE",
-        "android.permission.VIBRATE",
-        "android.permission.USE_FULL_SCREEN_INTENT",
-        "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"
+        "android.permission.VIBRATE"
       ]
     },
     "web": {
@@ -82,33 +55,18 @@
         "expo-image-picker",
         {
           "photosPermission": "GoTogether accesses your photos so you can upload profile pictures, vehicle photos, and verification documents.",
-          "cameraPermission": "GoTogether uses your camera to take verification document photos, vehicle photos, and pickup landmark pictures in chat.",
-          "microphonePermission": "GoTogether uses your microphone for private ID voice calls with matched co-travellers without sharing your phone number."
+          "cameraPermission": "GoTogether uses your camera to take verification document photos, vehicle photos, and pickup landmark pictures in chat."
         }
       ],
-      [
-        "@livekit/react-native-expo-plugin",
-        {
-          "android": {
-            "audioType": "communication",
-            "enableScreenShareService": false
-          }
-        }
-      ],
-      "@config-plugins/react-native-webrtc",
       "expo-audio",
       [
         "expo-notifications",
         {
           "icon": "./assets/images/notification-icon.png",
-          "color": "#006A62",
-          "sounds": [
-            "./assets/sounds/incoming_ringtone.wav"
-          ]
+          "color": "#006A62"
         }
       ],
-      "expo-asset",
-      "./plugins/withIncomingCall"
+      "expo-asset"
     ],
     "experiments": {
       "typedRoutes": true,

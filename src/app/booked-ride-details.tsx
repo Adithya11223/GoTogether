@@ -253,6 +253,7 @@ export default function BookedRideDetailsScreen() {
                   photoURL: profile?.photoURL,
                   isVerified: Boolean(profile?.isVerified),
                 },
+                currentUserPhone: profile?.phoneNumber,
                 otherUser: {
                   uid: ride.driverId,
                   fullName: ride.driverSnapshot.fullName,

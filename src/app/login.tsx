@@ -1,5 +1,5 @@
 import { MaterialIcons } from '@expo/vector-icons';
-import { router } from 'expo-router';
+import { Href, router } from 'expo-router';
 import React, { useState, useMemo } from 'react';
 import {
   Alert,
@@ -22,6 +22,7 @@ import { FontFamily, AppPalette, Radius, Shadow, Spacing } from '@/constants/the
 import { useTheme } from '@/providers/ThemeProvider';
 import { useAuth } from '@/providers/AuthProvider';
 import { requestPasswordReset, sendVerificationEmail, signInWithEmail } from '@/services/auth';
+import { getUserProfile } from '@/services/users';
 import { getFriendlyFirebaseError } from '@/utils/error-messages';
 
 export default function LoginScreen() {
@@ -45,6 +46,11 @@ export default function LoginScreen() {
     setIsSubmitting(true);
     try {
       const signedInUser = await signInWithEmail(email, password);
+      const userProfile = await getUserProfile(signedInUser.uid).catch(() => null);
+      if (userProfile?.isSuspended) {
+        router.replace('/account-blocked' as Href);
+        return;
+      }
       if (!signedInUser.emailVerified) {
         sendVerificationEmail(signedInUser).catch(() => {});
         router.replace({

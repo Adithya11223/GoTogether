@@ -136,8 +136,8 @@ export default function PermissionsScreen() {
               {isLoading ? 'Checking access...' : `${grantedCount} of 4 permissions allowed`}
             </Text>
             <BrandText style={styles.heroSub}>
-              GoTogether only asks for access when needed and never shares your mobile number or
-              private verification photos.
+              GoTogether only asks for access when needed and never shares your private
+              verification photos.
             </BrandText>
           </View>
         </View>
@@ -207,8 +207,7 @@ export default function PermissionsScreen() {
         <View style={styles.infoBox}>
           <MaterialIcons name="info-outline" size={18} color={Palette.onPrimaryContainer} />
           <Text style={styles.infoText}>
-            Private ID call audio uses Microphone permission inside the GoTogether mobile app to
-            keep your phone number private during rides.
+            Calls open your device phone dialer directly so no microphone permission is required.
           </Text>
         </View>
 

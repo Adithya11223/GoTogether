@@ -33,16 +33,31 @@ export function buildConversationId(
 export async function getOrCreateConversation(params: {
   currentUser: ConversationParticipant;
   otherUser: ConversationParticipant;
+  currentUserPhone?: string;
   rideId?: string;
   rideSummary?: Conversation['rideSummary'];
 }): Promise<Conversation> {
   const firestore = requireDb();
   const id = buildConversationId(params.currentUser.uid, params.otherUser.uid, params.rideId);
   const ref = doc(firestore, CONVERSATIONS_COLLECTION, id);
+  const cleanPhone = params.currentUserPhone?.trim() || undefined;
   try {
     const existing = await getDoc(ref);
     if (existing.exists()) {
-      return existing.data() as Conversation;
+      const data = existing.data() as Conversation;
+      if (cleanPhone && data.participantPhones?.[params.currentUser.uid] !== cleanPhone) {
+        updateDoc(ref, {
+          [`participantPhones.${params.currentUser.uid}`]: cleanPhone,
+        }).catch(() => {});
+        return {
+          ...data,
+          participantPhones: {
+            ...(data.participantPhones ?? {}),
+            [params.currentUser.uid]: cleanPhone,
+          },
+        };
+      }
+      return data;
     }
   } catch (err) {
     const code = (err as { code?: string })?.code;
@@ -59,6 +74,13 @@ export async function getOrCreateConversation(params: {
       [params.currentUser.uid]: params.currentUser,
       [params.otherUser.uid]: params.otherUser,
     },
+    ...(cleanPhone
+      ? {
+          participantPhones: {
+            [params.currentUser.uid]: cleanPhone,
+          },
+        }
+      : {}),
     unreadBy: {
       [params.currentUser.uid]: 0,
       [params.otherUser.uid]: 0,
@@ -70,6 +92,22 @@ export async function getOrCreateConversation(params: {
 
   await setDoc(ref, stripUndefined(conversation));
   return conversation;
+}
+
+export async function syncParticipantPhone(
+  conversationId: string,
+  userId: string,
+  phoneNumber?: string | null
+): Promise<void> {
+  const clean = phoneNumber?.trim();
+  if (!db || !conversationId || !userId || !clean) return;
+  try {
+    await updateDoc(doc(db, CONVERSATIONS_COLLECTION, conversationId), {
+      [`participantPhones.${userId}`]: clean,
+    });
+  } catch {
+    // Non-fatal
+  }
 }
 
 export async function getConversationById(conversationId: string): Promise<Conversation | null> {

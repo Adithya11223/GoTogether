@@ -72,20 +72,6 @@ function getVisuals(type: string, category: AppNotification['category'], Palette
       color: Palette.onAmberContainer,
     };
   }
-  if (type === 'missed_call') {
-    return {
-      icon: 'phone-missed' as const,
-      bg: Palette.errorContainer,
-      color: Palette.error,
-    };
-  }
-  if (type === 'incoming_call') {
-    return {
-      icon: 'call' as const,
-      bg: Palette.successContainer,
-      color: Palette.onSuccessContainer,
-    };
-  }
   if (category === 'chat') {
     return {
       icon: 'chat-bubble' as const,

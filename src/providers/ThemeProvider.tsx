@@ -38,6 +38,7 @@ const ThemeContext = createContext<ThemeContextValue>({
  */
 export function ThemeProvider({ children }: { children: React.ReactNode }) {
   const [mode, setMode] = useState<ThemeMode>('light');
+  const [hydrated, setHydrated] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -47,7 +48,10 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
           setMode(saved);
         }
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => {
+        if (active) setHydrated(true);
+      });
     return () => {
       active = false;
     };
@@ -76,6 +80,9 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     }),
     [mode, toggleTheme, setTheme]
   );
+
+  // Prevent bright white flash on dark-mode phones while AsyncStorage resolves
+  if (!hydrated) return null;
 
   return (
     <ThemeContext.Provider value={value}>

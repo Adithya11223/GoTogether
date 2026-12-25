@@ -377,6 +377,7 @@ export default function TripsTabScreen() {
                                   photoURL: profile?.photoURL,
                                   isVerified: Boolean(profile?.isVerified),
                                 },
+                                currentUserPhone: profile?.phoneNumber,
                                 otherUser: {
                                   uid: booking.driverId,
                                   fullName: otherName,

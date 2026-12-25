@@ -16,21 +16,15 @@ import { StyleSheet, Text, View } from 'react-native';
 import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 
-import { FloatingCallPopup } from '@/components/ui/FloatingCallPopup';
-import { IncomingCallBanner } from '@/components/ui/IncomingCallBanner';
 import { NotificationBridge } from '@/components/ui/NotificationBridge';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { SecondaryButton } from '@/components/ui/SecondaryButton';
 import { FontFamily, Palette, Radius, Spacing } from '@/constants/theme';
-import { ActiveCallProvider } from '@/providers/ActiveCallProvider';
 import { AuthProvider } from '@/providers/AuthProvider';
 import { PublishProvider } from '@/providers/PublishProvider';
 import { SearchProvider } from '@/providers/SearchProvider';
 import { ThemeProvider, useTheme } from '@/providers/ThemeProvider';
-import { ensureVoiceGlobals } from '@/services/voice-bootstrap';
 import { getFriendlyErrorMessage } from '@/utils/errors';
-
-ensureVoiceGlobals();
 
 SplashScreen.preventAutoHideAsync();
 
@@ -129,13 +123,11 @@ export default function RootLayout() {
       <SafeAreaProvider>
         <ThemeProvider>
           <AuthProvider>
-            <ActiveCallProvider>
-              <SearchProvider>
-                <PublishProvider>
-                  <ThemedNavigationRoot />
-                </PublishProvider>
-              </SearchProvider>
-            </ActiveCallProvider>
+            <SearchProvider>
+              <PublishProvider>
+                <ThemedNavigationRoot />
+              </PublishProvider>
+            </SearchProvider>
           </AuthProvider>
         </ThemeProvider>
       </SafeAreaProvider>
@@ -158,6 +150,7 @@ function ThemedNavigationRoot() {
         <Stack.Screen name="login" />
         <Stack.Screen name="register" />
         <Stack.Screen name="otp-verification" />
+        <Stack.Screen name="account-blocked" options={{ gestureEnabled: false }} />
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="select-origin" options={{ presentation: 'modal' }} />
         <Stack.Screen name="select-date" options={{ presentation: 'modal' }} />
@@ -178,13 +171,6 @@ function ThemedNavigationRoot() {
         <Stack.Screen name="boarding-verified" />
         <Stack.Screen name="direct-messaging" />
         <Stack.Screen name="chat-share-location" />
-        <Stack.Screen
-          name="voice-call"
-          options={{
-            animation: 'fade',
-            gestureEnabled: false,
-          }}
-        />
         <Stack.Screen name="profile-vehicles" />
         <Stack.Screen name="verification-status" />
         <Stack.Screen name="safety-sos" />
@@ -196,8 +182,6 @@ function ThemedNavigationRoot() {
         <Stack.Screen name="track/[token]" />
       </Stack>
       <NotificationBridge />
-      <FloatingCallPopup />
-      <IncomingCallBanner />
     </>
   );
 }

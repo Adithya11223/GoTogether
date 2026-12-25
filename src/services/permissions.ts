@@ -1,10 +1,9 @@
-import Constants, { ExecutionEnvironment } from 'expo-constants';
 import * as ImagePicker from 'expo-image-picker';
 import * as Location from 'expo-location';
 import * as Notifications from 'expo-notifications';
-import { Alert, Linking, PermissionsAndroid, Platform } from 'react-native';
+import { Alert, Linking, Platform } from 'react-native';
 
-export type PermissionKey = 'notifications' | 'location' | 'photos' | 'camera' | 'microphone';
+export type PermissionKey = 'notifications' | 'location' | 'photos' | 'camera';
 
 export type PermissionStatus = 'granted' | 'denied' | 'undetermined' | 'unavailable';
 
@@ -18,16 +17,16 @@ export interface PermissionItemMeta {
   title: string;
   subtitle: string;
   reason: string;
-  icon: 'notifications' | 'my-location' | 'photo-library' | 'photo-camera' | 'mic';
+  icon: 'notifications' | 'my-location' | 'photo-library' | 'photo-camera';
 }
 
 export const APP_PERMISSION_ITEMS: PermissionItemMeta[] = [
   {
     key: 'notifications',
     title: 'Notifications',
-    subtitle: 'Booking, OTP, chat & call banners on lock screen',
+    subtitle: 'Booking, OTP & chat alerts on lock screen',
     reason:
-      'GoTogether sends real-time notifications to your Notification Center and Lock Screen for confirmed bookings, boarding OTPs, pool chat messages, and incoming Private ID calls.',
+      'GoTogether sends real-time notifications to your Notification Center and Lock Screen for confirmed bookings, boarding OTPs, and pool chat messages.',
     icon: 'notifications',
   },
   {
@@ -53,14 +52,6 @@ export const APP_PERMISSION_ITEMS: PermissionItemMeta[] = [
     reason:
       'GoTogether uses your camera so you can snap live pickup landmark photos in chat or photograph your ID and vehicle documents directly.',
     icon: 'photo-camera',
-  },
-  {
-    key: 'microphone',
-    title: 'Microphone',
-    subtitle: 'Private ID voice calls (mobile hidden)',
-    reason:
-      'GoTogether uses your microphone during in-app Private ID calls so you can speak with matched co-travellers without ever sharing your phone number.',
-    icon: 'mic',
   },
 ];
 
@@ -166,52 +157,33 @@ export async function checkPermissionInfo(key: PermissionKey): Promise<Permissio
       };
     }
 
-    if (key === 'camera') {
-      if (Platform.OS === 'web') {
-        const webRes = await queryWebPermission('camera');
-        return webRes ?? { status: 'undetermined', canAskAgain: true };
-      }
-      const res = await ImagePicker.getCameraPermissionsAsync();
-      return {
-        status: res.granted
-          ? 'granted'
-          : res.status === 'undetermined'
-            ? 'undetermined'
-            : 'denied',
-        canAskAgain: res.canAskAgain ?? true,
-      };
-    }
-
-    // Microphone
+    // Camera
     if (Platform.OS === 'web') {
-      const webRes = await queryWebPermission('microphone');
+      const webRes = await queryWebPermission('camera');
       return webRes ?? { status: 'undetermined', canAskAgain: true };
     }
-    if (
-      Platform.OS === 'android' &&
-      Constants.executionEnvironment !== ExecutionEnvironment.StoreClient
-    ) {
-      const granted = await PermissionsAndroid.check(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO);
-      return { status: granted ? 'granted' : 'undetermined', canAskAgain: true };
-    }
-    if (Constants.executionEnvironment === ExecutionEnvironment.StoreClient) {
-      return { status: 'unavailable', canAskAgain: true };
-    }
-    return { status: 'undetermined', canAskAgain: true };
+    const res = await ImagePicker.getCameraPermissionsAsync();
+    return {
+      status: res.granted
+        ? 'granted'
+        : res.status === 'undetermined'
+          ? 'undetermined'
+          : 'denied',
+      canAskAgain: res.canAskAgain ?? true,
+    };
   } catch {
     return { status: 'undetermined', canAskAgain: true };
   }
 }
 
 export async function checkAllPermissions(): Promise<Record<PermissionKey, PermissionInfo>> {
-  const [notifications, location, photos, camera, microphone] = await Promise.all([
+  const [notifications, location, photos, camera] = await Promise.all([
     checkPermissionInfo('notifications'),
     checkPermissionInfo('location'),
     checkPermissionInfo('photos'),
     checkPermissionInfo('camera'),
-    checkPermissionInfo('microphone'),
   ]);
-  return { notifications, location, photos, camera, microphone };
+  return { notifications, location, photos, camera };
 }
 
 export async function requestOsPermission(
@@ -256,62 +228,18 @@ export async function requestOsPermission(
       return false;
     }
 
-    if (key === 'camera') {
-      if (Platform.OS === 'web') {
-        if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
-          return true;
-        }
-        const stream = await navigator.mediaDevices.getUserMedia({ video: true });
-        stream.getTracks().forEach((t) => t.stop());
-        return true;
-      }
-      const res = await ImagePicker.requestCameraPermissionsAsync();
-      if (res.granted) return true;
-      if (!options?.silent && !res.canAskAgain) showBlockedAlert(key);
-      return false;
-    }
-
-    // Microphone
+    // Camera
     if (Platform.OS === 'web') {
       if (typeof navigator === 'undefined' || !navigator.mediaDevices?.getUserMedia) {
-        if (!options?.silent) {
-          Alert.alert(
-            'Microphone unavailable',
-            'Your browser does not expose microphone access on this page. Use HTTPS or localhost.'
-          );
-        }
-        return false;
+        return true;
       }
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      const stream = await navigator.mediaDevices.getUserMedia({ video: true });
       stream.getTracks().forEach((t) => t.stop());
       return true;
     }
-
-    if (Platform.OS === 'android' && Constants.executionEnvironment !== ExecutionEnvironment.StoreClient) {
-      const result = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO, {
-        title: 'Microphone Permission',
-        message:
-          'GoTogether uses your microphone for Private ID voice calls without sharing your phone number.',
-        buttonPositive: 'Allow',
-        buttonNegative: 'Not Now',
-      });
-      if (result === PermissionsAndroid.RESULTS.GRANTED) return true;
-      if (!options?.silent && result === PermissionsAndroid.RESULTS.NEVER_ASK_AGAIN) {
-        showBlockedAlert('microphone');
-      }
-      return false;
-    }
-
-    if (Constants.executionEnvironment !== ExecutionEnvironment.StoreClient) {
-      return true;
-    }
-
-    if (!options?.silent) {
-      Alert.alert(
-        'Microphone permission ready for APK build',
-        'GoTogether declares RECORD_AUDIO & NSMicrophoneUsageDescription for Private ID calling. Live voice streaming works inside the installed Android APK (Expo Go cannot run native WebRTC audio).'
-      );
-    }
+    const res = await ImagePicker.requestCameraPermissionsAsync();
+    if (res.granted) return true;
+    if (!options?.silent && !res.canAskAgain) showBlockedAlert(key);
     return false;
   } catch {
     if (!options?.silent) showBlockedAlert(key);

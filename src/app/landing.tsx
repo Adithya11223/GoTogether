@@ -25,7 +25,7 @@ function buildPillars(Palette: AppPalette) {
     {
       title: 'Aadhaar & DL Verified',
       description:
-        'Every pooler and vehicle is verified. Confirmed riders connect via private GoTogether ID calls.',
+        'Every pooler and vehicle is verified. Confirmed riders can chat or call directly from their phone.',
       icon: 'verified-user' as const,
       bg: Palette.successContainer,
       color: Palette.onSuccessContainer,

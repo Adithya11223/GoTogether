@@ -142,10 +142,17 @@ Deno.serve(async (req: Request) => {
       };
       purpose = String(body.purpose || purpose).trim();
       mime = String(body.mimeType || "image/jpeg").toLowerCase();
-      if (!body.base64) {
+      if (!body.base64 || typeof body.base64 !== "string") {
         return jsonResponse({ error: "Missing base64 file data." }, 400);
       }
-      bytes = decodeBase64ToBytes(body.base64);
+      if (body.base64.length > Math.ceil(MAX_BYTES * 1.45)) {
+        return jsonResponse({ error: "File exceeds maximum allowed size of 5 MB." }, 413);
+      }
+      try {
+        bytes = decodeBase64ToBytes(body.base64);
+      } catch {
+        return jsonResponse({ error: "Invalid base64 encoding." }, 400);
+      }
     } else {
       // Raw binary upload (preferred on React Native / Expo SDK 58 — zero FormData issues!)
       mime = contentType.split(";")[0].trim() || "image/jpeg";
@@ -221,7 +228,7 @@ Deno.serve(async (req: Request) => {
     });
 
     if (uploadError) {
-      return jsonResponse({ error: uploadError.message }, 500);
+      return jsonResponse({ error: "Storage upload failed. Please try again." }, 500);
     }
 
     if (isVerification) {
@@ -241,8 +248,7 @@ Deno.serve(async (req: Request) => {
       path,
       isPrivate: false,
     });
-  } catch (err) {
-    const message = err instanceof Error ? err.message : "Upload failed";
-    return jsonResponse({ error: message }, 500);
+  } catch {
+    return jsonResponse({ error: "Upload failed. Please verify the file and try again." }, 500);
   }
 });

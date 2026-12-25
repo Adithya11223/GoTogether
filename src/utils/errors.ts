@@ -63,7 +63,7 @@ export function isNetworkError(error: unknown): boolean {
 }
 
 const INTERNAL_LEAK_RE =
-  /firestore|firebase|supabase|livekit|osrm|photon|edge\s*function|call-token|upload-file|send-push|security\s*rules?|requires\s+an\s+index|permission[-_ ]denied|missing\s+or\s+insufficient\s+permissions|server\s*url|blaze\s*plan|api\s*key|jwt|bucket|collection|stack\s*trace|http\s*[45]\d\d|database\s+permission|console\s*→/i;
+  /firestore|firebase|supabase|osrm|photon|edge\s*function|upload-file|send-push|security\s*rules?|requires\s+an\s+index|permission[-_ ]denied|missing\s+or\s+insufficient\s+permissions|server\s*url|blaze\s*plan|api\s*key|jwt|bucket|collection|stack\s*trace|http\s*[45]\d\d|database\s+permission|console\s*→/i;
 
 function isInternalErrorText(text: string): boolean {
   return INTERNAL_LEAK_RE.test(text);

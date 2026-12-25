@@ -10,6 +10,12 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
+    function isNotSuspended() {
+      return !exists(/databases/$(database)/documents/users/$(request.auth.uid)) ||
+        !('isSuspended' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data) ||
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isSuspended != true;
+    }
+
     function isValidSeatCount(vehicleType, seats) {
       return seats is int && (
         (vehicleType == 'bike' && seats == 1) ||
@@ -120,6 +126,7 @@ service cloud.firestore {
     match /vehicles/{vehicleId} {
       allow read: if isSignedIn();
       allow create: if isSignedIn() &&
+        isNotSuspended() &&
         request.resource.data.ownerId == request.auth.uid &&
         exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
         get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isGovernmentIdVerified == true &&
@@ -140,6 +147,7 @@ service cloud.firestore {
     match /rides/{rideId} {
       allow read: if true;
       allow create: if isSignedIn() &&
+        isNotSuspended() &&
         request.resource.data.driverId == request.auth.uid &&
         request.resource.data.status == 'active' &&
         request.resource.data.estimatedDistanceKm >= 2 &&
@@ -212,6 +220,7 @@ service cloud.firestore {
         resource.data.driverId == request.auth.uid
       );
       allow create: if isSignedIn() &&
+        isNotSuspended() &&
         request.resource.data.passengerId == request.auth.uid &&
         request.resource.data.driverId != request.auth.uid &&
         exists(/databases/$(database)/documents/rides/$(request.resource.data.rideId)) &&
@@ -288,6 +297,7 @@ service cloud.firestore {
       );
       allow list: if isSignedIn() && request.auth.uid in resource.data.participantIds;
       allow create: if isSignedIn() &&
+        isNotSuspended() &&
         request.resource.data.participantIds is list &&
         request.resource.data.participantIds.size() == 2 &&
         request.resource.data.participantIds[0] != request.resource.data.participantIds[1] &&
@@ -300,6 +310,7 @@ service cloud.firestore {
         allow read: if isSignedIn() &&
           request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantIds;
         allow create: if isSignedIn() &&
+          isNotSuspended() &&
           request.resource.data.senderId == request.auth.uid &&
           request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participantIds;
       }
@@ -352,8 +363,6 @@ service cloud.firestore {
         request.resource.data.userId.size() > 0 &&
         request.resource.data.category in ['trips', 'chat', 'reviews', 'alerts'] &&
         request.resource.data.type in [
-          'incoming_call',
-          'missed_call',
           'chat_message',
           'review_received',
           'ride_completed',
@@ -377,7 +386,6 @@ service cloud.firestore {
           !('targetRoute' in request.resource.data) ||
           request.resource.data.targetRoute in [
             '/direct-messaging',
-            '/voice-call',
             '/(tabs)/profile',
             '/(tabs)/trips',
             '/(tabs)/publish',
@@ -407,16 +415,6 @@ service cloud.firestore {
             exists(/databases/$(database)/documents/conversations/$(request.resource.data.targetParams.conversationId)) &&
             request.auth.uid in get(/databases/$(database)/documents/conversations/$(request.resource.data.targetParams.conversationId)).data.participantIds &&
             request.resource.data.userId in get(/databases/$(database)/documents/conversations/$(request.resource.data.targetParams.conversationId)).data.participantIds
-          )
-        ) &&
-        (
-          request.resource.data.type != 'incoming_call' ||
-          (
-            'targetParams' in request.resource.data &&
-            'callId' in request.resource.data.targetParams &&
-            exists(/databases/$(database)/documents/calls/$(request.resource.data.targetParams.callId)) &&
-            get(/databases/$(database)/documents/calls/$(request.resource.data.targetParams.callId)).data.callerId == request.auth.uid &&
-            get(/databases/$(database)/documents/calls/$(request.resource.data.targetParams.callId)).data.calleeId == request.resource.data.userId
           )
         );
       allow update: if isSignedIn() &&
@@ -470,29 +468,6 @@ service cloud.firestore {
     }
 
     // ------------------------------------------------------------------
-    // Private ID Call Signaling (caller & callee ONLY)
-    // ------------------------------------------------------------------
-    match /calls/{callId} {
-      allow read: if isSignedIn() && (
-        resource.data.callerId == request.auth.uid ||
-        resource.data.calleeId == request.auth.uid
-      );
-      allow create: if isSignedIn() &&
-        request.resource.data.callerId == request.auth.uid &&
-        request.resource.data.calleeId != request.auth.uid &&
-        request.resource.data.status == 'ringing';
-      allow update: if isSignedIn() &&
-        request.resource.data.callerId == resource.data.callerId &&
-        request.resource.data.calleeId == resource.data.calleeId &&
-        (
-          resource.data.callerId == request.auth.uid ||
-          resource.data.calleeId == request.auth.uid
-        ) &&
-        request.resource.data.status in ['ringing', 'accepted', 'declined', 'ended', 'missed', 'busy'];
-      allow delete: if false;
-    }
-
-    // ------------------------------------------------------------------
     // Live Trip Sharing (unguessable token link; NO public listing!)
     // Family can open /track/{token} without signing in.
     // ------------------------------------------------------------------
@@ -500,6 +475,7 @@ service cloud.firestore {
       allow get: if true;
       allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
       allow create: if isSignedIn() &&
+        isNotSuspended() &&
         request.resource.data.ownerId == request.auth.uid &&
         request.resource.data.status == 'active' &&
         request.resource.data.latitude is number &&
@@ -520,6 +496,22 @@ service cloud.firestore {
         request.resource.data.longitude <= 180 &&
         request.resource.data.status in ['active', 'ended', 'cancelled'];
       allow delete: if false;
+    }
+
+    // ------------------------------------------------------------------
+    // Unblock Requests (blocked owner creates pending; admin resolves)
+    // ------------------------------------------------------------------
+    match /unblockRequests/{requestId} {
+      allow read: if isSignedIn() && resource.data.userId == request.auth.uid;
+      allow create: if isSignedIn() &&
+        request.resource.data.userId == request.auth.uid &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isSuspended == true &&
+        request.resource.data.status == 'pending' &&
+        request.resource.data.reason is string &&
+        request.resource.data.reason.size() >= 3 &&
+        request.resource.data.reason.size() <= 400;
+      allow update, delete: if false;
     }
 
     // Default deny everything else

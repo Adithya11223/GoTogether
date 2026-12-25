@@ -15,7 +15,7 @@ export interface TrustedContact {
 
 export interface UserProfile {
   uid: string;
-  /** Unique masked GoTogether ID (e.g. GT-A4K9P2) used for private calls/chat */
+  /** Unique GoTogether member ID (e.g. GT-A4K9P2) */
   privateId?: string;
   fullName: string;
   email: string;
@@ -26,6 +26,8 @@ export interface UserProfile {
   isVerified: boolean;
   isGovernmentIdVerified: boolean;
   isDriverLicenseVerified: boolean;
+  isSuspended?: boolean;
+  suspendedReason?: string;
   governmentIdDocURL?: string;
   driverLicenseDocURL?: string;
   trustedContacts?: TrustedContact[];
@@ -72,6 +74,19 @@ export interface VerificationRequest {
   rejectionReason?: string;
   submittedAt: number;
   reviewedAt?: number;
+}
+
+export interface UnblockRequest {
+  id: string;
+  userId: string;
+  fullName: string;
+  privateId?: string;
+  email?: string;
+  phoneNumber?: string;
+  reason: string;
+  status: 'pending' | 'approved' | 'declined';
+  adminNote?: string;
+  requestedAt: number;
 }
 
 export interface Vehicle {
@@ -205,6 +220,10 @@ export interface Booking {
   rideId: string;
   driverId: string;
   passengerId: string;
+  /** Shared only inside this private booking between matched passenger & driver */
+  passengerPhone?: string;
+  /** Shared only inside this private booking between matched passenger & driver */
+  driverPhone?: string;
   passengerSnapshot: {
     fullName: string;
     photoURL?: string;
@@ -255,6 +274,8 @@ export interface Conversation {
   };
   participantIds: string[];
   participants?: Record<string, ConversationParticipant>;
+  /** Matched participants' mobile numbers for direct phone dialer calling (private to thread) */
+  participantPhones?: Record<string, string>;
   lastMessageText?: string;
   lastMessageAt?: number;
   unreadBy: Record<string, number>;
@@ -313,41 +334,6 @@ export interface SafetyReport {
   details?: string;
   status: 'open' | 'reviewed';
   createdAt: number;
-}
-
-export type CallStatus = 'ringing' | 'accepted' | 'declined' | 'ended' | 'missed' | 'busy';
-
-export interface CallParticipant {
-  uid: string;
-  name: string;
-  privateId?: string;
-}
-
-export interface CallSession {
-  id: string;
-  conversationId?: string;
-  roomName: string;
-  callerId: string;
-  callerName: string;
-  callerPrivateId?: string;
-  calleeId: string;
-  calleeName: string;
-  calleePrivateId?: string;
-  routeLabel?: string;
-  vehicleType?: VehicleType;
-  status: CallStatus;
-  /** Set automatically when the receiver's device acknowledges ringing (Calling... -> Ringing...) */
-  calleeRingingAt?: number;
-  /** UIDs that currently have this call placed on hold */
-  heldBy?: string[];
-  /** Shared LiveKit conference room name when two calls are merged */
-  mergedIntoRoom?: string;
-  /** All participants inside a merged conference call */
-  participants?: CallParticipant[];
-  createdAt: number;
-  answeredAt?: number;
-  endedAt?: number;
-  updatedAt: number;
 }
 
 export interface Review {

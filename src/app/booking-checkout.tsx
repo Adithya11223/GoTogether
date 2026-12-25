@@ -152,6 +152,7 @@ export default function BookingCheckoutScreen() {
       const booking = await reserveRideSeats({
         rideId: ride.id,
         passengerId: user.uid,
+        passengerPhone: profile?.phoneNumber,
         passengerSnapshot: {
           fullName: profile?.fullName || user.displayName || 'GoTogether Member',
           photoURL: profile?.photoURL,

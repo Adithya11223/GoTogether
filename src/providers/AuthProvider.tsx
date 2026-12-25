@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { User } from 'firebase/auth';
-import { router } from 'expo-router';
+import { Href, router } from 'expo-router';
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { Alert } from 'react-native';
 
@@ -22,6 +22,7 @@ interface AuthContextValue {
   profile: UserProfile | null;
   isLoading: boolean;
   isGuest: boolean;
+  isBlocked: boolean;
   isFirebaseConfigured: boolean;
   enterGuestMode: () => void;
   exitGuestMode: () => void;
@@ -49,6 +50,7 @@ const AuthContext = createContext<AuthContextValue>({
   profile: null,
   isLoading: true,
   isGuest: false,
+  isBlocked: false,
   isFirebaseConfigured,
   enterGuestMode: () => {},
   exitGuestMode: () => {},
@@ -61,6 +63,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [isLoading, setIsLoading] = useState(true);
   const [isGuest, setIsGuest] = useState(false);
   const handlingMilestoneRef = useRef<Set<string>>(new Set());
+  const prevSuspendedRef = useRef<boolean>(false);
 
   const loadProfile = useCallback(async (uid: string) => {
     try {
@@ -167,21 +170,47 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           const ensured = await ensureUserProfile(firebaseUser);
           setProfile(ensured);
           setCachedUserPhoto(firebaseUser.uid, ensured.photoURL ?? null);
-          maybeNotifyVerification(firebaseUser.uid, ensured).catch(() => {});
+          if (ensured.isSuspended) {
+            prevSuspendedRef.current = true;
+            router.replace('/account-blocked' as Href);
+          } else {
+            prevSuspendedRef.current = false;
+            maybeNotifyVerification(firebaseUser.uid, ensured).catch(() => {});
+          }
         } catch (error) {
           console.warn('Failed to ensure user profile:', error);
           await loadProfile(firebaseUser.uid);
         }
 
-        // Live subscription so admin approvals unlock pooling & fire the alert immediately
+        // Live subscription so admin approvals unlock pooling AND admin blocks force-logout immediately
         unsubProfile = subscribeToUserProfile(firebaseUser.uid, (liveProfile) => {
           if (!liveProfile) return;
           setProfile(liveProfile);
           setCachedUserPhoto(firebaseUser.uid, liveProfile.photoURL ?? null);
-          maybeNotifyVerification(firebaseUser.uid, liveProfile).catch(() => {});
+
+          const wasSuspended = prevSuspendedRef.current;
+          const nowSuspended = Boolean(liveProfile.isSuspended);
+          prevSuspendedRef.current = nowSuspended;
+
+          if (nowSuspended && !wasSuspended) {
+            router.replace('/account-blocked' as Href);
+            return;
+          }
+          if (!nowSuspended && wasSuspended) {
+            Alert.alert(
+              'Account Unblocked!',
+              'You are unblocked and can use GoTogether now. Please use the app responsibly to keep your account safe from a permanent ban.'
+            );
+            router.replace('/(tabs)');
+            return;
+          }
+          if (!nowSuspended) {
+            maybeNotifyVerification(firebaseUser.uid, liveProfile).catch(() => {});
+          }
         });
       } else {
         handlingMilestoneRef.current.clear();
+        prevSuspendedRef.current = false;
         setProfile(null);
         clearUserPhotoCache();
       }
@@ -209,6 +238,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         profile,
         isLoading,
         isGuest,
+        isBlocked: Boolean(profile?.isSuspended),
         isFirebaseConfigured,
         enterGuestMode,
         exitGuestMode,

@@ -188,8 +188,8 @@ export default function EmailVerificationScreen() {
         <View style={styles.privacyCard}>
           <MaterialIcons name="lock" size={20} color={Palette.primary} />
           <BrandText style={styles.privacyText}>
-            Your email and mobile number are never shared with other travelers. In-app calls use
-            your private GoTogether ID.
+            Your email stays private and is never shown publicly. Mobile numbers are only shared
+            with your matched co-traveller to coordinate pickups.
           </BrandText>
         </View>
       </ScrollView>

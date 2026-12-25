@@ -30,19 +30,19 @@ import {
   markConversationRead,
   sendChatMessage,
   subscribeToMessages,
+  syncParticipantPhone,
 } from '@/services/chat';
-import { useActiveCall } from '@/providers/ActiveCallProvider';
 import { getRideSeatLookup, RideSeatLookup } from '@/services/rides';
 import { ChatMessage, Conversation } from '@/types/models';
 import { getFriendlyErrorMessage, logError } from '@/utils/errors';
-import { openVoiceCall, safeBack } from '@/utils/navigation';
+import { safeBack } from '@/utils/navigation';
+import { openPhoneDialer } from '@/utils/phone';
 
 export default function DirectMessagingScreen() {
   const { colors: Palette } = useTheme();
   const styles = useMemo(() => makeStyles(Palette), [Palette]);
   const { conversationId } = useLocalSearchParams<{ conversationId?: string }>();
-  const { user } = useAuth();
-  const call = useActiveCall();
+  const { user, profile } = useAuth();
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView> | null>(null);
 
   const [conversation, setConversation] = useState<Conversation | null>(null);
@@ -54,9 +54,15 @@ export default function DirectMessagingScreen() {
   const [retryTick, setRetryTick] = useState(0);
   const [isSending, setIsSending] = useState(false);
 
+  const uid = user?.uid;
+  const myPhone = profile?.phoneNumber?.trim() || '';
+
   useEffect(() => {
     if (!conversationId) return;
     let mounted = true;
+    let scrollTimer: ReturnType<typeof setTimeout> | null = null;
+    let lastMsgCount = -1;
+
     getConversationById(conversationId)
       .then((conv) => {
         if (mounted) {
@@ -72,18 +78,23 @@ export default function DirectMessagingScreen() {
         if (mounted) setIsLoading(false);
       });
 
-    if (user) {
-      markConversationRead(conversationId, user.uid).catch(() => {});
+    if (uid) {
+      markConversationRead(conversationId, uid).catch(() => {});
     }
 
     const unsub = subscribeToMessages(
       conversationId,
       (list) => {
-        if (mounted) {
-          setMessages(list);
-          if (user) markConversationRead(conversationId, user.uid).catch(() => {});
-          setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 80);
+        if (!mounted) return;
+        setMessages(list);
+        if (uid && list.length > lastMsgCount && lastMsgCount >= 0) {
+          markConversationRead(conversationId, uid).catch(() => {});
         }
+        lastMsgCount = list.length;
+        if (scrollTimer) clearTimeout(scrollTimer);
+        scrollTimer = setTimeout(() => {
+          scrollRef.current?.scrollToEnd({ animated: true });
+        }, 80);
       },
       (err) => {
         logError('DirectMessaging.subscribe', err);
@@ -92,9 +103,17 @@ export default function DirectMessagingScreen() {
 
     return () => {
       mounted = false;
+      if (scrollTimer) clearTimeout(scrollTimer);
       unsub();
     };
-  }, [conversationId, user, retryTick]);
+  }, [conversationId, uid, retryTick]);
+
+  // Sync own mobile number separately so profile updates never restart the message listener
+  useEffect(() => {
+    if (!conversationId || !uid || !myPhone || !conversation) return;
+    if (conversation.participantPhones?.[uid] === myPhone) return;
+    syncParticipantPhone(conversationId, uid, myPhone).catch(() => {});
+  }, [conversationId, uid, myPhone, conversation]);
 
   useEffect(() => {
     const rid = conversation?.rideId;
@@ -104,7 +123,7 @@ export default function DirectMessagingScreen() {
       .then((lookup) => {
         if (mounted) setSeatLookup(lookup);
       })
-      .catch(() => {});
+      .catch(() => { });
     return () => {
       mounted = false;
     };
@@ -208,62 +227,32 @@ export default function DirectMessagingScreen() {
                     <MaterialIcons name="verified-user" size={15} color={Palette.primary} />
                   ) : null}
                 </View>
-                <BrandText style={styles.statusSub}>Private GoTogether ID</BrandText>
+                <BrandText style={styles.statusSub}>GoTogether Member</BrandText>
               </View>
             </Pressable>
           </View>
 
           <Pressable
-            onPress={() => {
-              if (
-                otherId &&
-                ((call.isCallLive && call.peerId === otherId) ||
-                  call.heldCall?.peerId === otherId)
-              ) {
-                call.openCallScreen();
-                return;
+            onPress={async () => {
+              let peerPhone = otherId
+                ? conversation?.participantPhones?.[otherId]
+                : undefined;
+              if (!peerPhone && conversationId && otherId) {
+                try {
+                  const fresh = await getConversationById(conversationId);
+                  if (fresh) {
+                    setConversation(fresh);
+                    peerPhone = fresh.participantPhones?.[otherId];
+                  }
+                } catch {
+                  // Fall through to dialer helper alert
+                }
               }
-              openVoiceCall({
-                conversationId: conversationId || '',
-                role: 'caller',
-                peerName,
-                peerId: otherId || '',
-                routeLabel: conversation?.rideSummary
-                  ? `${conversation.rideSummary.originCity} → ${conversation.rideSummary.destinationCity}`
-                  : '',
-                vehicleType: conversation?.rideSummary?.vehicleType || 'car',
-              });
+              openPhoneDialer(peerPhone, peerName);
             }}
-            accessibilityLabel={
-              otherId && call.isCallLive && call.peerId === otherId
-                ? 'Return to active call'
-                : 'Voice call via private ID'
-            }
-            style={[
-              styles.callBtn,
-              otherId &&
-                ((call.isCallLive && call.peerId === otherId) ||
-                  call.heldCall?.peerId === otherId) && {
-                  backgroundColor: '#16A34A',
-                },
-            ]}>
-            <MaterialIcons
-              name={
-                otherId &&
-                ((call.isCallLive && call.peerId === otherId) ||
-                  call.heldCall?.peerId === otherId)
-                  ? 'phone-in-talk'
-                  : 'call'
-              }
-              size={18}
-              color={
-                otherId &&
-                ((call.isCallLive && call.peerId === otherId) ||
-                  call.heldCall?.peerId === otherId)
-                  ? '#FFFFFF'
-                  : Palette.onPrimaryContainer
-              }
-            />
+            accessibilityLabel="Call from phone"
+            style={styles.callBtn}>
+            <MaterialIcons name="call" size={18} color={Palette.onPrimaryContainer} />
           </Pressable>
         </View>
 
@@ -319,7 +308,7 @@ export default function DirectMessagingScreen() {
             <View style={[styles.emptyHint, Shadow.card]}>
               <MaterialIcons name="lock" size={18} color={Palette.primary} />
               <Text style={styles.emptyHintText}>
-                Messages stay private. Your mobile number is never shared here.
+                Coordinate pickup points, timing, or tap the call icon to call from your phone.
               </Text>
             </View>
           ) : (
@@ -343,7 +332,7 @@ export default function DirectMessagingScreen() {
                         const lng = msg.location!.longitude;
                         Linking.openURL(
                           `https://www.google.com/maps/search/?api=1&query=${lat.toFixed(6)},${lng.toFixed(6)}`
-                        ).catch(() => {});
+                        ).catch(() => { });
                       }}
                       style={styles.locBubble}>
                       <MaterialIcons
@@ -383,46 +372,46 @@ export default function DirectMessagingScreen() {
             </Text>
           </View>
         ) : (
-        <View style={styles.inputBar}>
-          <Pressable
-            onPress={() =>
-              router.push({
-                pathname: '/chat-share-location',
-                params: { conversationId: conversationId || '', tab: 'attach', peerName },
-              })
-            }
-            accessibilityLabel="Attach photo"
-            style={styles.iconAction}>
-            <MaterialIcons name="attach-file" size={20} color={Palette.onSurfaceVariant} />
-          </Pressable>
-          <Pressable
-            onPress={() =>
-              router.push({
-                pathname: '/chat-share-location',
-                params: { conversationId: conversationId || '', tab: 'location', peerName },
-              })
-            }
-            accessibilityLabel="Share pickup location"
-            style={styles.iconAction}>
-            <MaterialIcons name="location-on" size={20} color={Palette.onSurfaceVariant} />
-          </Pressable>
-          <TextInput
-            value={draft}
-            onChangeText={setDraft}
-            placeholder="Type a message..."
-            placeholderTextColor={Palette.onSurfaceVariant}
-            style={styles.input}
-            returnKeyType="send"
-            onSubmitEditing={handleSend}
-          />
-          <Pressable
-            onPress={handleSend}
-            disabled={!draft.trim() || isSending}
-            accessibilityLabel="Send message"
-            style={[styles.sendBtn, (!draft.trim() || isSending) && styles.sendDisabled]}>
-            <MaterialIcons name="send" size={18} color={Palette.onPrimary} />
-          </Pressable>
-        </View>
+          <View style={styles.inputBar}>
+            <Pressable
+              onPress={() =>
+                router.push({
+                  pathname: '/chat-share-location',
+                  params: { conversationId: conversationId || '', tab: 'attach', peerName },
+                })
+              }
+              accessibilityLabel="Attach photo"
+              style={styles.iconAction}>
+              <MaterialIcons name="attach-file" size={20} color={Palette.onSurfaceVariant} />
+            </Pressable>
+            <Pressable
+              onPress={() =>
+                router.push({
+                  pathname: '/chat-share-location',
+                  params: { conversationId: conversationId || '', tab: 'location', peerName },
+                })
+              }
+              accessibilityLabel="Share pickup location"
+              style={styles.iconAction}>
+              <MaterialIcons name="location-on" size={20} color={Palette.onSurfaceVariant} />
+            </Pressable>
+            <TextInput
+              value={draft}
+              onChangeText={setDraft}
+              placeholder="Type a message..."
+              placeholderTextColor={Palette.onSurfaceVariant}
+              style={styles.input}
+              returnKeyType="send"
+              onSubmitEditing={handleSend}
+            />
+            <Pressable
+              onPress={handleSend}
+              disabled={!draft.trim() || isSending}
+              accessibilityLabel="Send message"
+              style={[styles.sendBtn, (!draft.trim() || isSending) && styles.sendDisabled]}>
+              <MaterialIcons name="send" size={18} color={Palette.onPrimary} />
+            </Pressable>
+          </View>
         )}
       </KeyboardAvoidingView>
     </SafeAreaView>

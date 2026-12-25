@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActivityIndicator,
   Alert,
+  Linking,
   Pressable,
   StyleSheet,
   Switch,
@@ -528,7 +529,7 @@ export default function SettingsScreen() {
                 category: 'trips',
                 type: 'booking_confirmed',
                 title: 'GoTogether Alerts Ready',
-                body: 'Booking, OTP, chat, and Private ID call alerts will appear here & on your lock screen.',
+                body: 'Booking, OTP, and chat alerts will appear here & on your lock screen.',
                 isRead: false,
                 createdAt: Date.now(),
               });
@@ -619,9 +620,26 @@ export default function SettingsScreen() {
             </View>
             <View style={styles.flex}>
               <Text style={styles.rowTitle}>App Permissions</Text>
-              <Text style={styles.sub}>Location, Photos, Camera &amp; Microphone</Text>
+              <Text style={styles.sub}>Location, Photos &amp; Camera</Text>
             </View>
             <MaterialIcons name="chevron-right" size={20} color={Palette.onSurfaceVariant} />
+          </Pressable>
+
+          <View style={styles.divider} />
+
+          <Pressable
+            onPress={() => {
+              Linking.openURL('mailto:synergiofficial2026@gmail.com').catch(() => {});
+            }}
+            style={styles.navRow}>
+            <View style={[styles.iconBadge, { backgroundColor: Palette.primaryContainer }]}>
+              <MaterialIcons name="help-outline" size={18} color={Palette.primary} />
+            </View>
+            <View style={styles.flex}>
+              <Text style={styles.rowTitle}>Help &amp; Support</Text>
+              <Text style={styles.sub}>synergiofficial2026@gmail.com</Text>
+            </View>
+            <MaterialIcons name="open-in-new" size={18} color={Palette.onSurfaceVariant} />
           </Pressable>
         </View>
 

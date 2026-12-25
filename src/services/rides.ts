@@ -318,9 +318,9 @@ export async function publishRide(input: Omit<Ride, 'id' | 'createdAt' | 'update
   const hostSnap = await getDoc(doc(firestore, USERS_COLLECTION, input.driverId));
   const hostData = hostSnap.exists()
     ? (hostSnap.data() as {
-        isGovernmentIdVerified?: boolean;
-        isDriverLicenseVerified?: boolean;
-      })
+      isGovernmentIdVerified?: boolean;
+      isDriverLicenseVerified?: boolean;
+    })
     : {};
   const hasGovId = Boolean(hostData.isGovernmentIdVerified);
   const hasDl = Boolean(hostData.isDriverLicenseVerified);
@@ -513,6 +513,7 @@ function generateBoardingOtp(): string {
 export async function reserveRideSeats(params: {
   rideId: string;
   passengerId: string;
+  passengerPhone?: string;
   passengerSnapshot: Booking['passengerSnapshot'];
   seatsBooked: number;
   seatLabels?: string[];
@@ -522,6 +523,13 @@ export async function reserveRideSeats(params: {
   pickupPoint?: Booking['pickupPoint'];
   dropPoint?: Booking['dropPoint'];
 }): Promise<Booking> {
+  if (
+    !Number.isInteger(params.seatsBooked) ||
+    params.seatsBooked < 1 ||
+    params.seatsBooked > 7
+  ) {
+    throw new Error('Please select between 1 and 7 seats.');
+  }
   const firestore = requireDb();
   const rideRef = doc(firestore, RIDES_COLLECTION, params.rideId);
   const bookingRef = doc(collection(firestore, BOOKINGS_COLLECTION));
@@ -583,6 +591,7 @@ export async function reserveRideSeats(params: {
       rideId: ride.id,
       driverId: ride.driverId,
       passengerId: params.passengerId,
+      passengerPhone: params.passengerPhone?.trim() || undefined,
       passengerSnapshot: params.passengerSnapshot,
       rideSnapshot: {
         originCity: ride.origin.city,
@@ -654,24 +663,52 @@ export async function reserveRideSeats(params: {
     category: 'trips',
     type: booking.status === 'confirmed' ? 'booking_confirmed' : 'booking_requested',
     title: booking.status === 'confirmed' ? 'New Confirmed Passenger' : 'New Seat Request',
-    body: `${booking.passengerSnapshot.fullName} booked ${booking.seatsBooked} ${
-      booking.seatsBooked === 1 ? 'seat' : 'seats'
-    } (₹${booking.totalPrice.toLocaleString('en-IN')} cash).`,
+    body: `${booking.passengerSnapshot.fullName} booked ${booking.seatsBooked} ${booking.seatsBooked === 1 ? 'seat' : 'seats'
+      } (₹${booking.totalPrice.toLocaleString('en-IN')} cash).`,
     targetRoute: '/manage-published-ride',
     targetParams: { rideId: booking.rideId },
-  }).catch(() => {});
+  }).catch(() => { });
 
   return booking;
 }
 
-export async function updateBookingStatus(bookingId: string, status: Booking['status']) {
+/**
+ * Backfills the host's mobile number onto a matched booking so the passenger
+ * can call the host via their phone dialer even on instant bookings.
+ */
+export async function syncBookingDriverPhone(
+  bookingId: string,
+  driverPhone?: string | null
+): Promise<void> {
+  const clean = driverPhone?.trim();
+  if (!db || !bookingId || !clean) return;
+  try {
+    await updateDoc(doc(db, BOOKINGS_COLLECTION, bookingId), {
+      driverPhone: clean,
+      updatedAt: Date.now(),
+    });
+  } catch {
+    // Non-fatal
+  }
+}
+
+export async function updateBookingStatus(
+  bookingId: string,
+  status: Booking['status'],
+  driverPhone?: string
+) {
   const firestore = requireDb();
   const bookingRef = doc(firestore, BOOKINGS_COLLECTION, bookingId);
   const now = Date.now();
-  await updateDoc(bookingRef, {
-    status,
-    updatedAt: now,
-  });
+  const cleanDriverPhone = driverPhone?.trim();
+  await updateDoc(
+    bookingRef,
+    stripUndefined({
+      status,
+      ...(status === 'confirmed' && cleanDriverPhone ? { driverPhone: cleanDriverPhone } : {}),
+      updatedAt: now,
+    })
+  );
 
   if (status === 'confirmed') {
     const snap = await getDoc(bookingRef);
@@ -690,12 +727,11 @@ export async function updateBookingStatus(bookingId: string, status: Booking['st
         category: 'trips',
         type: 'booking_confirmed',
         title: 'Seat Request Approved!',
-        body: `Your seat on ${b.rideSnapshot?.originCity ?? 'your ride'} → ${
-          b.rideSnapshot?.destinationCity ?? ''
-        } is confirmed${b.boardingOtp ? `. Boarding OTP: ${b.boardingOtp}` : '.'}`,
+        body: `Your seat on ${b.rideSnapshot?.originCity ?? 'your ride'} → ${b.rideSnapshot?.destinationCity ?? ''
+          } is confirmed${b.boardingOtp ? `. Boarding OTP: ${b.boardingOtp}` : '.'}`,
         targetRoute: '/booked-ride-details',
         targetParams: { bookingId: b.id },
-      }).catch(() => {});
+      }).catch(() => { });
     }
   }
 }
@@ -767,7 +803,7 @@ export async function rejectBooking(bookingId: string, reason?: string): Promise
     body: `${reason?.trim() || 'The host declined your request'}. Zero financial loss (₹0.00 charged).`,
     targetRoute: '/booked-ride-details',
     targetParams: { bookingId },
-  }).catch(() => {});
+  }).catch(() => { });
 }
 
 /**
@@ -872,7 +908,7 @@ export async function cancelBooking(
         body: `${passengerName} cancelled their booking${reason ? ` (${reason.trim()})` : ''}. Seats have been restored.`,
         targetRoute: '/manage-published-ride',
         targetParams: { rideId: rideIdForNotice },
-      }).catch(() => {});
+      }).catch(() => { });
     }
   }
 }
@@ -943,7 +979,7 @@ export async function verifyBoardingOtp(bookingId: string, enteredOtp: string): 
     body: 'Have a safe trip! Remember to pay cash directly upon completion.',
     targetRoute: '/booked-ride-details',
     targetParams: { bookingId: updated.id },
-  }).catch(() => {});
+  }).catch(() => { });
 
   return updated;
 }
@@ -1004,14 +1040,14 @@ export async function cancelPublishedRide(rideId: string, reason?: string): Prom
         body: `${reason?.trim() || 'Your host cancelled this trip'}. Zero financial loss (₹0.00 charged).`,
         targetRoute: '/booked-ride-details',
         targetParams: { bookingId: b.id },
-      }).catch(() => {});
+      }).catch(() => { });
     })
   );
 
   // Auto-close linked ride chats & live trip tracking links
-  closeRideConversations(rideId, auth?.currentUser?.uid).catch(() => {});
+  closeRideConversations(rideId, auth?.currentUser?.uid).catch(() => { });
   if (auth?.currentUser?.uid) {
-    stopRideLiveShares(rideId, auth.currentUser.uid, 'cancelled').catch(() => {});
+    stopRideLiveShares(rideId, auth.currentUser.uid, 'cancelled').catch(() => { });
   }
 }
 
@@ -1040,7 +1076,7 @@ export async function completePublishedRide(rideId: string): Promise<void> {
   }
 
   if (rideData?.driverId) {
-    stopRideLiveShares(rideId, rideData.driverId, 'ended').catch(() => {});
+    stopRideLiveShares(rideId, rideData.driverId, 'ended').catch(() => { });
     try {
       await updateDoc(doc(firestore, USERS_COLLECTION, rideData.driverId), {
         totalRidesCompleted: increment(1),
@@ -1067,12 +1103,12 @@ export async function completePublishedRide(rideId: string): Promise<void> {
           title: 'Trip Completed',
           body: 'Thanks for riding with GoTogether! Rate your co-traveller in Past Trips.',
           targetRoute: '/(tabs)/trips',
-        }).catch(() => {});
+        }).catch(() => { });
       })
   );
 
   // Auto-close linked ride chats (rule-safe participantId query)
-  closeRideConversations(rideId, rideData?.driverId ?? auth?.currentUser?.uid).catch(() => {});
+  closeRideConversations(rideId, rideData?.driverId ?? auth?.currentUser?.uid).catch(() => { });
 }
 
 export async function getUserBookings(passengerId: string): Promise<Booking[]> {

@@ -1,7 +1,7 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import { format, formatDistanceToNow } from 'date-fns';
 import { router, useFocusEffect, useLocalSearchParams } from 'expo-router';
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
   Image,
@@ -39,6 +39,7 @@ import {
   markBookingCashCollected,
   rejectBooking,
   setRideAcceptingBookings,
+  syncBookingDriverPhone,
   updateBookingStatus,
 } from '@/services/rides';
 import { getVehicleById } from '@/services/users';
@@ -70,34 +71,65 @@ export default function ManagePublishedRideScreen() {
   const [comment, setComment] = useState('');
   const [submittingReview, setSubmittingReview] = useState(false);
 
+  const uid = user?.uid;
+  const myPhoneNumber = profile?.phoneNumber?.trim() || '';
+  const loadSeqRef = useRef(0);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
   const loadData = useCallback(async () => {
     if (!rideId) return;
+    const seq = ++loadSeqRef.current;
     try {
       const [rideDoc, rideBookings, rideReviews] = await Promise.all([
         getRideById(rideId),
-        getRideBookings(rideId, user?.uid, { includeClosed: true }),
+        getRideBookings(rideId, uid, { includeClosed: true }),
         getRideReviews(rideId),
       ]);
+      if (!mountedRef.current || seq !== loadSeqRef.current) return;
       setRide(rideDoc);
       setBookings(rideBookings);
       setReviews(rideReviews);
       setVehiclePhotoUrl(rideDoc?.vehicleSnapshot.photoURL || null);
       setLoadError(null);
 
+      // Automatically share the host's mobile number onto matched bookings missing it
+      if (myPhoneNumber && uid && rideDoc?.driverId === uid) {
+        const missing = rideBookings.filter(
+          (b) =>
+            (b.status === 'confirmed' || b.status === 'pending') &&
+            b.driverPhone !== myPhoneNumber
+        );
+        for (const b of missing) {
+          syncBookingDriverPhone(b.id, myPhoneNumber).catch(() => { });
+        }
+      }
+
       if (rideDoc && !rideDoc.vehicleSnapshot.photoURL && rideDoc.vehicleId) {
         getVehicleById(rideDoc.vehicleId)
           .then((v) => {
-            if (v?.photoURL) setVehiclePhotoUrl(v.photoURL);
+            if (mountedRef.current && seq === loadSeqRef.current && v?.photoURL) {
+              setVehiclePhotoUrl(v.photoURL);
+            }
           })
-          .catch(() => {});
+          .catch(() => { });
       }
     } catch (err) {
+      if (!mountedRef.current || seq !== loadSeqRef.current) return;
       logError('ManagePublishedRide.load', err);
       setLoadError(err);
     } finally {
-      setIsLoading(false);
+      if (mountedRef.current && seq === loadSeqRef.current) {
+        setIsLoading(false);
+      }
     }
-  }, [rideId, user]);
+  }, [rideId, uid, myPhoneNumber]);
 
   useFocusEffect(
     useCallback(() => {
@@ -177,7 +209,7 @@ export default function ManagePublishedRideScreen() {
       if (nextStatus === 'rejected') {
         await rejectBooking(bookingId, 'Declined by host');
       } else {
-        await updateBookingStatus(bookingId, 'confirmed');
+        await updateBookingStatus(bookingId, 'confirmed', profile?.phoneNumber);
       }
       await loadData();
     } catch (err) {
@@ -670,6 +702,7 @@ export default function ManagePublishedRideScreen() {
                                   photoURL: profile?.photoURL,
                                   isVerified: Boolean(profile?.isVerified),
                                 },
+                                currentUserPhone: profile?.phoneNumber,
                                 otherUser: {
                                   uid: booking.passengerId,
                                   fullName: booking.passengerSnapshot.fullName,

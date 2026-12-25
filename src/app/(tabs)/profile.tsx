@@ -504,7 +504,9 @@ export default function ProfileTabScreen() {
                 keyboardType="phone-pad"
                 style={styles.modalInput}
               />
-              <Text style={styles.menuSub}>Stored securely — never shared with other riders.</Text>
+              <Text style={styles.menuSub}>
+                Used for direct phone calls with your matched co-traveller.
+              </Text>
             </View>
 
             <View style={styles.modalField}>

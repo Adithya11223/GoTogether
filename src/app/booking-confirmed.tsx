@@ -1,7 +1,6 @@
 import { MaterialIcons } from '@expo/vector-icons';
 import { format } from 'date-fns';
 import { router, useLocalSearchParams } from 'expo-router';
-import { openVoiceCall } from '@/utils/navigation';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert,
@@ -27,13 +26,17 @@ import { GoTogetherLoader } from '@/components/ui/GoTogetherLoader';
 import { IosScrollView } from '@/components/ui/IosScrollView';
 import { PrimaryButton } from '@/components/ui/PrimaryButton';
 import { FontFamily, AppPalette, Radius, Shadow, Spacing } from '@/constants/theme';
-import { useActiveCall } from '@/providers/ActiveCallProvider';
 import { useTheme } from '@/providers/ThemeProvider';
 import { useAuth } from '@/providers/AuthProvider';
-import { getOrCreateConversation } from '@/services/chat';
+import {
+  buildConversationId,
+  getConversationById,
+  getOrCreateConversation,
+} from '@/services/chat';
 import { getBookingById, getRideById } from '@/services/rides';
 import { Booking, Ride } from '@/types/models';
 import { hapticSuccess } from '@/utils/haptics';
+import { openPhoneDialer } from '@/utils/phone';
 import { useBookingSuccessSound } from '@/utils/sounds';
 
 const EASE_OUT = Easing.bezier(0.23, 1, 0.32, 1);
@@ -43,9 +46,9 @@ export default function BookingConfirmedScreen() {
   const styles = useMemo(() => makeStyles(Palette), [Palette]);
   const { bookingId } = useLocalSearchParams<{ bookingId?: string }>();
   const { user, profile } = useAuth();
-  const call = useActiveCall();
   const [booking, setBooking] = useState<Booking | null>(null);
   const [ride, setRide] = useState<Ride | null>(null);
+  const [driverConvPhone, setDriverConvPhone] = useState<string | undefined>(undefined);
   const [isLoading, setIsLoading] = useState(Boolean(bookingId));
   const playSuccessSound = useBookingSuccessSound();
   const playedSoundRef = useRef(false);
@@ -125,6 +128,16 @@ export default function BookingConfirmedScreen() {
           setBooking(b);
           setRide(r);
         }
+        if (b && r && user?.uid && !b.driverPhone) {
+          const convId = buildConversationId(user.uid, r.driverId, r.id);
+          getConversationById(convId)
+            .then((conv) => {
+              if (mounted && conv?.participantPhones?.[r.driverId]) {
+                setDriverConvPhone(conv.participantPhones[r.driverId]);
+              }
+            })
+            .catch(() => {});
+        }
       } finally {
         if (mounted) setIsLoading(false);
       }
@@ -132,7 +145,7 @@ export default function BookingConfirmedScreen() {
     return () => {
       mounted = false;
     };
-  }, [bookingId]);
+  }, [bookingId, user?.uid]);
 
   if (isLoading) {
     return (
@@ -278,7 +291,7 @@ export default function BookingConfirmedScreen() {
                   <MaterialIcons name="verified-user" size={16} color={Palette.primary} />
                 ) : null}
               </View>
-              <Text style={styles.subText}>Chat &amp; ID Call Unlocked</Text>
+              <Text style={styles.subText}>Chat &amp; Phone Call Unlocked</Text>
             </View>
           </View>
 
@@ -294,6 +307,7 @@ export default function BookingConfirmedScreen() {
                       photoURL: profile?.photoURL,
                       isVerified: Boolean(profile?.isVerified),
                     },
+                    currentUserPhone: profile?.phoneNumber,
                     otherUser: {
                       uid: ride.driverId,
                       fullName: ride.driverSnapshot.fullName,
@@ -320,50 +334,33 @@ export default function BookingConfirmedScreen() {
               <MaterialIcons name="chat-bubble-outline" size={18} color={Palette.onSurface} />
             </Pressable>
             <Pressable
-              onPress={() => {
-                if (
-                  (call.isCallLive && call.peerId === ride.driverId) ||
-                  call.heldCall?.peerId === ride.driverId
-                ) {
-                  call.openCallScreen();
-                  return;
+              onPress={async () => {
+                let phone = booking.driverPhone || driverConvPhone;
+                if (!phone && user?.uid) {
+                  try {
+                    const freshBooking = await getBookingById(booking.id);
+                    if (freshBooking?.driverPhone) {
+                      setBooking(freshBooking);
+                      phone = freshBooking.driverPhone;
+                    } else {
+                      const freshConv = await getConversationById(
+                        buildConversationId(user.uid, ride.driverId, ride.id)
+                      );
+                      const convPhone = freshConv?.participantPhones?.[ride.driverId];
+                      if (convPhone) {
+                        setDriverConvPhone(convPhone);
+                        phone = convPhone;
+                      }
+                    }
+                  } catch {
+                    // Fall through to dialer helper alert
+                  }
                 }
-                openVoiceCall({
-                  role: 'caller',
-                  peerName: ride.driverSnapshot.fullName,
-                  peerId: ride.driverId,
-                  routeLabel: `${ride.origin.city} → ${ride.destination.city}`,
-                  vehicleType: ride.vehicleType,
-                });
+                openPhoneDialer(phone, ride.driverSnapshot.fullName);
               }}
-              accessibilityLabel={
-                (call.isCallLive && call.peerId === ride.driverId) ||
-                call.heldCall?.peerId === ride.driverId
-                  ? 'Return to active call'
-                  : 'Voice call driver'
-              }
-              style={[
-                styles.callBtn,
-                ((call.isCallLive && call.peerId === ride.driverId) ||
-                  call.heldCall?.peerId === ride.driverId) && {
-                  backgroundColor: '#16A34A',
-                },
-              ]}>
-              <MaterialIcons
-                name={
-                  (call.isCallLive && call.peerId === ride.driverId) ||
-                  call.heldCall?.peerId === ride.driverId
-                    ? 'phone-in-talk'
-                    : 'call'
-                }
-                size={18}
-                color={
-                  (call.isCallLive && call.peerId === ride.driverId) ||
-                  call.heldCall?.peerId === ride.driverId
-                    ? '#FFFFFF'
-                    : Palette.onPrimaryContainer
-                }
-              />
+              accessibilityLabel="Call driver"
+              style={styles.callBtn}>
+              <MaterialIcons name="call" size={18} color={Palette.onPrimaryContainer} />
             </Pressable>
           </View>
         </View>

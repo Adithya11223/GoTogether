@@ -206,7 +206,7 @@ export default function RegisterScreen() {
               ) : null}
             </View>
             <BrandText style={styles.termsText}>
-              {"I agree to GoTogether's community safety guidelines. My phone number stays private and calls use my unique GoTogether ID."}
+              {"I agree to GoTogether's community safety guidelines for safe carpooling and bike pooling."}
             </BrandText>
           </Pressable>
 

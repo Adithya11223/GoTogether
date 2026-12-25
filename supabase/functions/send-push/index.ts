@@ -23,7 +23,6 @@ const ALLOWED_TARGET_ROUTES = new Set([
   "/",
   "/notifications",
   "/direct-messaging",
-  "/voice-call",
   "/ride-details",
   "/booking-confirmed",
   "/manage-published-ride",
@@ -114,9 +113,7 @@ Deno.serve(async (req: Request) => {
 
     const rawTitle = String(body.title || "").slice(0, 120);
     const messageBody = String(body.body || "").slice(0, 280);
-    const channelId = ["trips", "chat", "calls", "calls_ring"].includes(
-      String(body.channelId || "")
-    )
+    const channelId = ["trips", "chat"].includes(String(body.channelId || ""))
       ? String(body.channelId)
       : "trips";
 
@@ -160,27 +157,13 @@ Deno.serve(async (req: Request) => {
         collapseId = collapseId || `chat-${convId}`;
         threadId = threadId || `chat-${convId}`;
       }
-    } else if (channelId === "calls" || channelId === "calls_ring") {
-      title = rawTitle.replace(/^Private ID Call from\s+/i, "").trim() || rawTitle;
-      if (!/^Incoming/i.test(resolvedBody)) {
-        resolvedBody = `Incoming Voice Call · ${resolvedBody.replace(/^Regarding\s+/i, "")}`;
-      }
-      categoryId = categoryId || "incoming_call";
-      ttl = ttl ?? 45;
-      sticky = true;
-      const callId = targetParams.callId;
-      if (callId) {
-        tag = tag || `call-${callId}`;
-        collapseId = collapseId || `call-${callId}`;
-        threadId = threadId || `call-${callId}`;
-      }
     }
 
     const expoPayload: Record<string, unknown> = {
       to,
       title,
       body: resolvedBody,
-      sound: channelId === "calls_ring" ? "incoming_ringtone.wav" : "default",
+      sound: "default",
       priority: "high",
       channelId,
       data,
